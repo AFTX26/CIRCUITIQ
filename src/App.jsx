@@ -7,7 +7,7 @@ import { configured } from './lib/supabase'
 import { lazyPage } from './lib/lazyPage'
 import { APP_NAME } from './lib/constants'
 import { OfficeShell, PortalShell } from './components/Shell'
-import { Icon } from './components/ui'
+import { BrandHead, Icon } from './components/ui'
 import { AuthPage, Welcome, ResetPassword } from './pages/Auth'
 
 const P = (load, name) => lazyPage(load, name)
@@ -56,7 +56,7 @@ export default function App() {
 function Gate() {
   const s = useSession()
   if (!configured) {
-    return <div className="auth"><div className="card"><h1>{APP_NAME}</h1><p className="muted">This build isn’t connected to a database yet. Set VITE_SUPABASE_URL and VITE_SUPABASE_KEY (see .env.example) and rebuild.</p></div></div>
+    return <div className="auth"><BrandHead /><div className="card"><h1>{APP_NAME}</h1><p className="muted">This build isn’t connected to a database yet. Set VITE_SUPABASE_URL and VITE_SUPABASE_KEY (see .env.example) and rebuild.</p></div></div>
   }
   if (s.loading) return <Wait />
   if (s.error && !s.user) return <div className="auth"><div className="card"><h2>Couldn’t load your account</h2><p className="muted">{s.error}</p><button className="btn" onClick={s.reload}>Try again</button></div></div>

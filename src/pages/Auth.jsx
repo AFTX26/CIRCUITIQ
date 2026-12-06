@@ -5,9 +5,9 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useSession } from '../lib/session'
 import { rpc, useLoad } from '../lib/db'
-import { Field, Wordmark, useToast } from '../components/ui'
+import { BrandHead, Field, useToast } from '../components/ui'
 import { cleanEmail } from '../lib/format'
-import { APP_SHORT, ROLES } from '../lib/constants'
+import { ROLES } from '../lib/constants'
 
 export function AuthPage() {
   const [mode, setMode] = useState('in')
@@ -34,8 +34,8 @@ export function AuthPage() {
   }
   return (
     <div className="auth">
+      <BrandHead pitch />
       <form className="card" onSubmit={submit}>
-        <Wordmark name={APP_SHORT} />
         <div><h1>{mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create your account' : 'Reset your password'}</h1>
           <p className="muted" style={{ margin: '4px 0 0' }}>{mode === 'up' ? 'Use the email address your invitation was sent to.' : 'Run your electrical contracting company from one place.'}</p></div>
         {note && <div className="callout good">{note}</div>}
@@ -68,7 +68,7 @@ export function ResetPassword() {
     if (error) toast(error.message, 'bad'); else { toast('Password changed'); nav('/') }
   }
   return (
-    <div className="auth"><form className="card" onSubmit={save}>
+    <div className="auth"><BrandHead /><form className="card" onSubmit={save}>
       <h1>Choose a new password</h1>
       {!ready ? <p className="muted">Open this page from the reset link in your email.</p> : <>
         <Field label="New password"><input className="input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
@@ -85,8 +85,7 @@ export function Welcome() {
   const run = async (fn) => { setBusy(true); try { await fn(); await s.reload() } catch (e) { toast(e.message, 'bad') } finally { setBusy(false) } }
   if (loading) return <div className="auth"><p className="muted">Loading…</p></div>
   return (
-    <div className="auth"><div className="card">
-      <Wordmark name={APP_SHORT} />
+    <div className="auth"><BrandHead /><div className="card">
       {s.inactive ? <><h1>Your login is turned off</h1><p className="muted">Ask your company’s owner to turn it back on.</p></>
         : invite ? <>
           <h1>Join {invite.company}</h1>

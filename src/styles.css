@@ -25,6 +25,7 @@
   --purple: #6D4AD1; --purple-50: #EFE8FD;
   --kpi-bg: #121C33; --kpi-line: #121C33;
   --btn-blue: #1F6FEB; --btn-blue-hover: #1559C9;
+  --brand-cyan: #2DB4F3;   /* the "IQ" in the wordmark and the logo mark */
   --radius: 10px;
   --f-display: "Outfit", "Avenir Next", system-ui, sans-serif;
   --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -81,7 +82,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rail a svg { width: 18px; height: 18px; flex: none; }
 .rail .sect { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; opacity: .6; padding: 14px 10px 4px; }
 .rail .badge { margin-left: auto; background: var(--blue); color: #fff; border-radius: 10px; font-size: 11px; padding: 0 7px; font-weight: 600; }
-.wordmark { display: inline-flex; align-items: center; gap: 9px; font-family: var(--f-display); font-weight: 700; font-size: 19px; letter-spacing: .01em; }
+.wordmark { display: inline-flex; align-items: center; gap: 9px; font-family: var(--f-display); font-weight: 700; font-size: 19px; letter-spacing: .02em; line-height: 1; }
+.wordmark b { font-weight: 700; color: var(--brand-cyan); }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
 .topbar .menu-btn { display: none; }
@@ -195,8 +197,24 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .timeline .ev:not(:last-child)::after { content: ''; position: absolute; left: 4px; top: 17px; bottom: 0; width: 1px; background: var(--line); }
 
 /* ---------- auth, portals, signing ---------- */
-.auth { min-height: 100%; display: grid; place-items: center; padding: 24px 14px; }
+/* Sign-in and first-run pages always wear the brand's dark navy, whatever theme the app is in. */
+.auth {
+  --ink: #E6ECF7; --ink-2: #C3CCDD; --muted: #9AA6BB; --faint: #8590A6;
+  --blue: #4C8DFF; --blue-hover: #6EA3FF; --blue-50: #172743;
+  --bg: #0D1626; --surface: #131D31; --sunken: #101829; --line: #25324B; --line-strong: #34425F; --soft: #18233A;
+  --good: #4ADE80; --good-50: #10291A; --warn: #F5B14C; --warn-50: #2C2110; --bad: #F87171; --bad-50: #2F1414;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35); --shadow-card: none; --btn-blue: #1E88D6; --btn-blue-hover: #2A9BEA;
+  color-scheme: dark; color: var(--ink); background: var(--bg);
+  min-height: 100%; display: grid; justify-items: center; align-content: center; gap: 26px; padding: 32px 14px;
+}
 .auth .card { width: min(420px, 100%); padding: 26px; display: grid; gap: 14px; }
+.brandhead { width: min(680px, 100%); text-align: center; display: grid; justify-items: center; gap: 0; }
+.brandhead .wordmark { font-size: 30px; gap: 12px; color: #fff; }
+.brandhead .tag { margin-top: 14px; font-size: 12.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: #C3CCDD; }
+.brandhead hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 24px 0 22px; }
+.brandhead .pitch { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: 21px; color: #fff; }
+.brandhead .sub { margin: 10px 0 0; font-size: 16px; color: var(--muted); }
+@media (max-width: 520px) { .brandhead .tag { font-size: 10.5px; letter-spacing: .06em; } .brandhead .wordmark { font-size: 25px; } .brandhead .pitch { font-size: 18px; } .brandhead .sub { font-size: 14.5px; } }
 .portal { max-width: 760px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
 .portal-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--rail); color: #fff; position: sticky; top: 0; z-index: 20; }
 .portal-top .icon-btn { color: #fff; } .portal-top .icon-btn:hover { background: var(--rail-active); color: #fff; }

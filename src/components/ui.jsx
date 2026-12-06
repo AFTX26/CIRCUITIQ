@@ -58,17 +58,29 @@ export const Icon = {
   trend: <svg viewBox="0 0 20 20" {...P}><path d="M3 16.5h14M3.5 13l4-4.5 3 2.5 5.5-6" /><path d="M12.5 5h3.5v3.5" /></svg>,
 }
 
+// The CircuitIQ mark: a rounded board outline with three nodes joined by traces.
 export function LogoMark({ size = 28 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#1F6FEB" />
-      <path d="M36 8 16 36h13l-3 20 22-30H34z" fill="#fff" />
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" stroke="#2DB4F3" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="6" y="6" width="52" height="52" rx="11" />
+      <circle cx="22" cy="22" r="4.5" /><circle cx="22" cy="42" r="4.5" /><circle cx="43" cy="32" r="4.5" />
+      <path d="M26.5 22H33v20h-6.5M33 32h5.5" />
     </svg>
   )
 }
-// The name comes from lib/constants.js.
+// "CIRCUIT" takes the colour of whatever it sits on; "IQ" is always the brand cyan.
 export function Wordmark({ size = 26, name = 'CircuitIQ' }) {
-  return <span className="wordmark"><LogoMark size={size} /><span>{name}</span></span>
+  return <span className="wordmark" role="img" aria-label={name}><LogoMark size={size} /><span aria-hidden="true">CIRCUIT<b>IQ</b></span></span>
+}
+// Logo, tagline and (on the sign-in page) the pitch, on the brand's dark navy.
+export function BrandHead({ pitch = false }) {
+  return (
+    <header className="brandhead">
+      <Wordmark size={34} />
+      <div className="tag">Electrical contractor management software</div>
+      {pitch && <><hr /><p className="pitch">Power Your Business. Amplify Your Growth.</p><p className="sub">One platform. Every connection. Complete control.</p></>}
+    </header>
+  )
 }
 
 /* ---------- status / builder ---------- */
