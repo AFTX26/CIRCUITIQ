@@ -7,7 +7,7 @@ import { useSession } from '../lib/session'
 import { rpc, useLoad } from '../lib/db'
 import { Field, Wordmark, useToast } from '../components/ui'
 import { cleanEmail } from '../lib/format'
-import { APP_NAME, APP_SHORT, ROLES } from '../lib/constants'
+import { APP_SHORT, ROLES } from '../lib/constants'
 
 export function AuthPage() {
   const [mode, setMode] = useState('in')
@@ -37,7 +37,7 @@ export function AuthPage() {
       <form className="card" onSubmit={submit}>
         <Wordmark name={APP_SHORT} />
         <div><h1>{mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create your account' : 'Reset your password'}</h1>
-          <p className="muted" style={{ margin: '4px 0 0' }}>{mode === 'up' ? 'Use the email address your invitation was sent to.' : APP_NAME}</p></div>
+          <p className="muted" style={{ margin: '4px 0 0' }}>{mode === 'up' ? 'Use the email address your invitation was sent to.' : 'Run your electrical contracting company from one place.'}</p></div>
         {note && <div className="callout good">{note}</div>}
         <Field label="Email"><input className="input" type="text" inputMode="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
         {mode !== 'forgot' && <Field label="Password"><input className="input" type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} value={pw} onChange={(e) => setPw(e.target.value)} required /></Field>}

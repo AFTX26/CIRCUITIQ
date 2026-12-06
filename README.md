@@ -1,4 +1,4 @@
-# Electrical Contractor System (working title)
+# CircuitIQ
 
 One system to run an electrical contracting company: leads, estimates and proposals, jobs, subcontractor crew work
 orders paid per square foot under roof, crew pay, customer billing, in-house employee time, and job costing.
@@ -77,4 +77,4 @@ Local development: copy `.env.example` to `.env.local`, then `npm install` and `
 - `supabase/migrations/`: the schema, security rules and business logic, in order.
 - `src/pages/`: office screens; `src/pages/crew/`: the crew portal; `src/pages/field/`: the field app.
 - `src/components/forms.jsx`: the form, table and history building blocks most screens are made of.
-- `src/lib/constants.js`: the product's working name and the status labels.
+- `src/lib/constants.js`: the product's name and the status labels.

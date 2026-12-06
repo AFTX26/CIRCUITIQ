@@ -66,8 +66,8 @@ export function LogoMark({ size = 28 }) {
     </svg>
   )
 }
-// Working title until the product is named: change it in lib/constants.js.
-export function Wordmark({ size = 26, name = 'ECS' }) {
+// The name comes from lib/constants.js.
+export function Wordmark({ size = 26, name = 'CircuitIQ' }) {
   return <span className="wordmark"><LogoMark size={size} /><span>{name}</span></span>
 }
 

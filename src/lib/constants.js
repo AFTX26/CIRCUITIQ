@@ -1,6 +1,6 @@
-// Working title until the product is named.
-export const APP_NAME = 'Electrical Contractor System'
-export const APP_SHORT = 'ECS'
+// The product's name, in one place.
+export const APP_NAME = 'CircuitIQ'
+export const APP_SHORT = 'CircuitIQ'
 
 export const ROLES = {
   owner: 'Owner / admin', estimator: 'Estimator', pm: 'Project manager', scheduler: 'Scheduler', accounting: 'Accounting',
