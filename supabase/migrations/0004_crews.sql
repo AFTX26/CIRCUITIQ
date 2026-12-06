@@ -244,6 +244,22 @@ create table public.work_order_files (
 );
 create index wo_files_wo on public.work_order_files (work_order_id);
 
+-- The job's status follows its work orders forward (never backward, and never out of closed or canceled):
+-- rough-in sent -> rough-in, trim sent -> trim, trim approved -> final.
+create function public._wo_job_status() returns trigger language plpgsql security definer set search_path = public as $$
+declare v_to text; v_rank int;
+begin
+  if new.status = old.status then return null; end if;
+  v_to := case when new.phase = 'trim' and new.status in ('invoiced','paid') then 'final'
+               when new.phase = 'trim' and new.status in ('sent','accepted','date_proposed','scheduled','complete','rework') then 'trim'
+               when new.phase = 'rough' and new.status in ('sent','accepted','date_proposed','scheduled','complete','rework','invoiced','paid') then 'rough_in' end;
+  if v_to is null then return null; end if;
+  v_rank := array_position(array['pre_construction','rough_in','trim','final'], v_to);
+  update jobs set status = v_to where id = new.job_id and array_position(array['pre_construction','rough_in','trim','final'], status) < v_rank;
+  return null;
+end $$;
+create trigger wo_job_status after update of status on public.work_orders for each row execute function public._wo_job_status();
+
 -- Can the signed-in person see this work order? (also used by the storage rules)
 create function public._can_see_wo(p_wo uuid) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from work_orders w where w.id = p_wo and (

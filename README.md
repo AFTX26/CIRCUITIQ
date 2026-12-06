@@ -1,0 +1,80 @@
+# Electrical Contractor System (working title)
+
+One system to run an electrical contracting company: leads, estimates and proposals, jobs, subcontractor crew work
+orders paid per square foot under roof, crew pay, customer billing, in-house employee time, and job costing.
+
+This is the first release described in the build spec: one house can run from lead to final payment without leaving
+the system. It is its own product (own repository, own database, own site). The interface kit, money helpers and
+design tokens were carried over from MyDeskCRM; everything else was built for this.
+
+## Who uses it
+
+| Login | Sees |
+|---|---|
+| Owner | Everything, including Settings. |
+| Estimator | Leads, customers, estimates, jobs. No crew pay. |
+| Project manager | Jobs, work orders, approvals, costs, billing. |
+| Scheduler | Crew board, job readiness, work orders and what each pays. No contract amounts, crew invoices or rate table. |
+| Accounting | Crew invoices and payment runs, customer billing, compliance documents, 1099 totals. |
+| Field employee (hourly) | A phone app: today's schedule, time clock, plans, daily reports, material requests. No money. |
+| Crew lead (1099 subcontractor) | A phone portal for their own crew only: work orders, calendar, pay, documents. |
+
+The database enforces these rules (row-level security plus functions that check the role); the screens only hide what a
+role can't use.
+
+## How a crew work order works
+
+1. The office marks a house ready for rough-in or trim on the job, then creates the work order. Pay is calculated:
+   square feet under roof x the crew's rate for that phase, plus approved adders, less backcharges.
+2. The office sends it. The crew lead accepts, declines, or proposes another date before the response window ends.
+3. Nothing goes on the calendar until the crew accepts or a proposed date is confirmed.
+4. The crew works the checklist, adds photos and marks it complete. The office approves or sends it back for rework.
+5. Approval creates the crew's invoice. The crew lead confirms it and signs the lien waiver.
+6. Accounting pays confirmed invoices in a payment run. A crew whose insurance, license or paperwork has lapsed is held.
+
+Square footage locks when the first work order is issued. A plan change goes through "Revise square footage", which
+re-prices open work orders and sends them back to the crew.
+
+## Setting it up
+
+1. **Database.** Create a Supabase project. Apply `supabase/migrations/*.sql` in order (0001 to 0010).
+2. **Sign-in emails.** In the Supabase project, set the site URL to the site's address (Authentication settings) so
+   confirmation and password reset links come back to it. Keep "confirm email" on: invitations rely on it.
+3. **Site.** Deploy to Netlify (`netlify.toml` is included) with two environment variables from the Supabase project's
+   API settings: `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the publishable key).
+4. **First login.** The first person to create an account sets up the company and becomes the owner. After that,
+   sign-up is by invitation only (Settings > People; crew leads are invited from the crew's page).
+5. **Before the first work order.** In Settings: the adder list, the checklists, the agreement and lien waiver wording
+   (from your attorney), and the crew pay rules. On each crew: its rates, documents and crew lead login.
+
+Local development: copy `.env.example` to `.env.local`, then `npm install` and `npm run dev`.
+
+## Tests
+
+`npm test` runs four things (PostgreSQL 16 needed; start a throwaway server with `eval "$(qa/local-pg.sh)"`):
+
+- `qa/unit.mjs`: the estimate math in the browser gives the same figures as the database.
+- `qa/run.sh`: rebuilds a test database from the migrations and runs `qa/sql/10_one_house.sql`, which takes one house
+  from lead to final payment as the real roles and checks about 110 rules along the way (pay math, status rules,
+  crews walled off from each other, a second company seeing nothing), then `11_privileges.sql`.
+- `qa/check-queries.mjs`: every table, column and function the screens use exists in the schema.
+- `vitest run`: every screen rendered for every role against that database, plus the crew flow clicked through
+  (accept, checklist, complete, approve, confirm and sign).
+
+## Not in this release
+
+- **Email and text delivery.** Notifications show in the app (the bell). Nothing is emailed or texted yet, including
+  invitations; that needs an email and SMS provider.
+- **Plan takeoff from drawings.** Square footage and device counts are typed in. MyDeskCRM's AI-assisted takeoff was
+  not carried over.
+- **Moving money.** A payment run records that crews were paid; it doesn't send payments. There is no accounting sync.
+- **PDFs.** Proposals, change orders and pay applications print from the browser.
+- **Two-step sign-in**, offline use, and everything the spec lists under later phases (service dispatch, purchasing
+  and inventory, receivables follow-up, workforce records, safety, fleet, the customer portal, AI agents).
+
+## Where things are
+
+- `supabase/migrations/`: the schema, security rules and business logic, in order.
+- `src/pages/`: office screens; `src/pages/crew/`: the crew portal; `src/pages/field/`: the field app.
+- `src/components/forms.jsx`: the form, table and history building blocks most screens are made of.
+- `src/lib/constants.js`: the product's working name and the status labels.

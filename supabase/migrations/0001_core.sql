@@ -159,8 +159,10 @@ create table public.activity (
 );
 create index activity_entity on public.activity (entity, entity_id, at desc);
 alter table public.activity enable row level security;
+-- Work order history carries crew pay, so the estimator doesn't read it.
 create policy office_read on public.activity for select to authenticated
-  using (company_id = (select my_company()) and (select my_role()) in ('owner','estimator','pm','scheduler','accounting'));
+  using (company_id = (select my_company()) and (select my_role()) in ('owner','estimator','pm','scheduler','accounting')
+         and (entity <> 'work_order' or (select my_role()) <> 'estimator'));
 create function public._log(p_company uuid, p_entity text, p_id uuid, p_action text, p_detail jsonb default '{}') returns void language sql security definer set search_path = public as $$
   insert into activity (company_id, entity, entity_id, action, detail, actor_id, actor_name)
   values (p_company, p_entity, p_id, p_action, coalesce(p_detail, '{}'), auth.uid(), coalesce(my_name(), 'System'));

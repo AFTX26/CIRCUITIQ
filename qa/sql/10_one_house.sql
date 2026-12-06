@@ -275,6 +275,7 @@ begin
   perform pay_app_submit(pa2);
   update invoices set status = 'paid', paid_reference = 'Check 5512' where pay_app_id = pa;
   perform t.ok((select status from pay_apps where id = pa) = 'paid' and (select paid_amount from invoices where pay_app_id = pa) = 900, 'paying the invoice marks the application paid');
+  perform t.ok((select status from jobs where id = job) = 'final', 'the job''s status followed its work orders: rough-in, trim, final');
 
   -- ===== job costing, dashboard, scorecards, 1099 =====
   perform t.as_user(o);
@@ -287,7 +288,8 @@ begin
   perform t.as_user(e);
   j := dashboard();
   perform t.ok(not j ? 'receivables' and not j ? 'crew_pay_due' and j ? 'leads_by_stage', 'the estimator''s dashboard has no company financials or crew pay');
-  perform t.ok((select count(*) from work_orders) = 0 and (select count(*) from crew_rates) = 0 and (select count(*) from crew_invoices) = 0, 'the estimator sees no crew pay');
+  perform t.ok((select count(*) from work_orders) = 0 and (select count(*) from crew_rates) = 0 and (select count(*) from crew_invoices) = 0
+    and (select count(*) from activity where entity = 'work_order') = 0 and (select count(*) from activity where entity = 'job') > 0, 'the estimator sees no crew pay, in the tables or in work order history');
 
   -- ===== a second company sees nothing =====
   perform t.as_user(x);

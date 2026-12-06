@@ -1,0 +1,51 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { db, q, useLoad } from '../lib/db'
+import { FormModal, Loading, PageHead, Status } from '../components/forms'
+import { Empty, Icon } from '../components/ui'
+import { useSession } from '../lib/session'
+import { JOB_STATUS } from '../lib/constants'
+
+export const jobFields = (customers, people) => [
+  { key: 'name', label: 'Job name', required: true, span2: true }, { key: 'customer_id', label: 'Customer', type: 'select', options: customers.map((c) => [c.id, c.name]) },
+  { key: 'plan_name', label: 'Plan' }, { key: 'address', label: 'Address' }, { key: 'city', label: 'City' }, { key: 'subdivision', label: 'Subdivision' }, { key: 'lot', label: 'Lot' },
+  { key: 'pm_id', label: 'Project manager', type: 'select', options: people.map((p) => [p.id, p.full_name || p.email]) }, { key: 'start_date', label: 'Start date', type: 'date' },
+  { key: 'contract_amount', label: 'Contract amount', type: 'money' }, { key: 'billing_method', label: 'Billing', type: 'select', required: true, default: 'invoice', options: { invoice: 'Invoices', pay_app: 'Pay applications (G702/G703)' } },
+  { key: 'retainage_pct', label: 'Retainage %', type: 'number', hint: '0 if none' },
+]
+export const sqftFields = [
+  { key: 'sqft_living', label: 'Living area sq ft', type: 'number', min: 0 }, { key: 'sqft_garage', label: 'Garage sq ft', type: 'number', min: 0 }, { key: 'sqft_porch', label: 'Covered porches sq ft', type: 'number', min: 0 },
+  { key: 'sqft_patio', label: 'Covered patios sq ft', type: 'number', min: 0 }, { key: 'sqft_other', label: 'Other under roof sq ft', type: 'number', min: 0 },
+]
+
+export function Jobs() {
+  const s = useSession(); const nav = useNavigate()
+  const [add, setAdd] = useState(false); const [show, setShow] = useState('open')
+  const { data, loading, error } = useLoad(async () => {
+    const [jobs, customers, people] = await Promise.all([q(db('job_directory').select('*').order('number', { ascending: false })), q(db('customers').select('id, name').eq('active', true).order('name')),
+      q(db('profiles').select('id, full_name, email').in('role', ['owner', 'pm']).eq('active', true))])
+    return { jobs, customers, people }
+  }, [])
+  if (loading || error) return <Loading error={error} />
+  const rows = data.jobs.filter((j) => show === 'all' || !['closed', 'canceled'].includes(j.status))
+  const create = async (v) => { const [j] = await q(db('jobs').insert(v).select('id')); nav(`/jobs/${j.id}`) }
+  return (
+    <div className="stack">
+      <PageHead title="Jobs" sub="Every house and project.">
+        <div className="seg"><button className={show === 'open' ? 'on' : ''} onClick={() => setShow('open')}>Open</button><button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All</button></div>
+        {s.is('owner', 'pm') && <button className="btn primary" onClick={() => setAdd(true)}>{Icon.plus}New job</button>}
+      </PageHead>
+      {!rows.length ? <Empty title="No jobs yet">A job is created when a customer accepts a proposal, or add one here.</Empty> : (
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th>Job</th><th>Customer</th><th>Address</th><th>Plan</th><th className="num">Sq ft under roof</th><th>Status</th></tr></thead>
+          <tbody>{rows.map((j) => (
+            <tr key={j.id} className="click" onClick={() => nav(`/jobs/${j.id}`)}>
+              <td><strong>J-{j.number}</strong> {j.name}</td><td>{j.customer_name}</td><td>{[j.address, j.city].filter(Boolean).join(', ')}{j.lot && <span className="muted small"> · Lot {j.lot}</span>}</td><td>{j.plan_name}</td>
+              <td className="num">{Number(j.sqft_under_roof).toLocaleString()}</td><td><Status map={JOB_STATUS} value={j.status} /></td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+      {add && <FormModal title="New job" saveLabel="Create job" wide onClose={() => setAdd(false)} onSave={create} fields={[...jobFields(data.customers, data.people), ...sqftFields]} />}
+    </div>
+  )
+}

@@ -1,0 +1,90 @@
+// What a customer sees from a proposal or change order link: the document as it was sent, and a place to sign.
+// No account; the link's token is the only key, and the two database functions used here are the only ones a
+// visitor can call.
+import { useEffect, useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { supabase, configured } from '../lib/supabase'
+import { Field, useToast } from '../components/ui'
+import { fmtDateTime, money2 } from '../lib/format'
+import { PHASES } from '../lib/constants'
+
+export function SignaturePad({ onChange }) {
+  const ref = useRef(null); const drawing = useRef(false); const used = useRef(false)
+  useEffect(() => {
+    const c = ref.current; const r = c.getBoundingClientRect(); const d = window.devicePixelRatio || 1
+    c.width = r.width * d; c.height = r.height * d
+    const ctx = c.getContext('2d'); ctx.scale(d, d); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#121C33'
+  }, [])
+  const pos = (e) => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
+  const down = (e) => { e.preventDefault(); drawing.current = true; ref.current.setPointerCapture(e.pointerId); const ctx = ref.current.getContext('2d'); const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y) }
+  const move = (e) => { if (!drawing.current) return; const ctx = ref.current.getContext('2d'); const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); used.current = true }
+  const up = () => { if (!drawing.current) return; drawing.current = false; onChange(used.current ? ref.current.toDataURL('image/png') : null) }
+  const clear = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); used.current = false; onChange(null) }
+  return (
+    <div>
+      <canvas ref={ref} className="sign-pad" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} aria-label="Draw your signature here" />
+      <button type="button" className="link-btn small" onClick={clear}>Clear</button>
+    </div>
+  )
+}
+
+export function Sign() {
+  const { token } = useParams(); const toast = useToast()
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [name, setName] = useState(''); const [title, setTitle] = useState(''); const [sig, setSig] = useState(null); const [busy, setBusy] = useState(false)
+  const load = async () => {
+    if (!configured) { setErr('This site isn’t connected yet.'); return }
+    const { data, error } = await supabase.rpc('sign_get', { p_token: token })
+    if (error) setErr(error.message); else setD(data)
+  }
+  useEffect(() => { load() }, [token]) // eslint-disable-line react-hooks/exhaustive-deps
+  const submit = async (decision) => {
+    if (name.trim().length < 2) { toast('Type your full name.', 'bad'); return }
+    if (decision === 'accepted' && !sig) { toast('Draw your signature to accept.', 'bad'); return }
+    setBusy(true)
+    const { error } = await supabase.rpc('sign_submit', { p_token: token, p_decision: decision, p_name: name, p_title: title, p_signature: decision === 'accepted' ? sig : null })
+    setBusy(false)
+    if (error) toast(error.message, 'bad'); else load()
+  }
+  if (err) return <div className="auth"><div className="card"><h2>Something went wrong</h2><p className="muted">{err}</p></div></div>
+  if (!d) return <div className="auth"><p className="muted">Loading…</p></div>
+  if (d.state === 'missing') return <div className="auth"><div className="card"><h2>This link isn’t valid</h2><p className="muted">Ask the contractor to send it again.</p></div></div>
+  const s = d.snapshot; const co = s.company || {}
+  return (
+    <div style={{ padding: '24px 14px 60px' }}>
+      <div className="doc stack">
+        <div className="row between"><div><strong style={{ fontSize: 18 }}>{co.name}</strong><div className="small muted">{[co.address, co.phone, co.email].filter(Boolean).join(' · ')}{co.license_no && <> · License {co.license_no}</>}</div></div>
+          <button className="btn small no-print" onClick={() => window.print()}>Print</button></div>
+        {d.kind === 'proposal' ? <>
+          <div><h1>Proposal: {s.title}</h1><div className="muted">{[s.address, s.city].filter(Boolean).join(', ')}{s.plan_name && ` · Plan: ${s.plan_name}`}{s.customer?.name && ` · For ${s.customer.name}`}</div></div>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Scope of work</th><th>Phase</th><th className="num">Qty</th></tr></thead>
+            <tbody>{(s.lines || []).filter((l) => l.kind !== 'alternate' || l.included).map((l, i) => <tr key={i}><td>{l.description}{l.kind === 'allowance' && <span className="muted small"> (allowance)</span>}</td><td>{PHASES[l.phase]}</td><td className="num">{Number(l.qty).toLocaleString()} {l.unit}</td></tr>)}</tbody></table></div>
+          {(s.lines || []).some((l) => l.kind === 'alternate' && !l.included) && <div><h3>Alternates not included in the price</h3><ul>{s.lines.filter((l) => l.kind === 'alternate' && !l.included).map((l, i) => <li key={i}>{l.description}</li>)}</ul></div>}
+          <div className="row between" style={{ borderTop: '2px solid var(--ink)', paddingTop: 10 }}><strong style={{ fontSize: 18 }}>Price</strong><strong style={{ fontSize: 22 }}>{money2(s.total)}</strong></div>
+          {Number(s.sqft_under_roof) > 0 && <div className="small muted">{Number(s.sqft_under_roof).toLocaleString()} square feet under roof.</div>}
+          {s.inclusions && <div><h3>Included</h3><div className="pre">{s.inclusions}</div></div>}
+          {s.exclusions && <div><h3>Not included</h3><div className="pre">{s.exclusions}</div></div>}
+          {s.terms && <div><h3>Terms</h3><div className="pre">{s.terms}</div></div>}
+        </> : <>
+          <div><h1>{s.title}</h1><div className="muted">{s.job}{s.address && ` · ${s.address}`}</div></div>
+          {s.description && <div className="pre">{s.description}</div>}
+          <div className="row between" style={{ borderTop: '2px solid var(--ink)', paddingTop: 10 }}><strong style={{ fontSize: 18 }}>{Number(s.amount) < 0 ? 'Credit' : 'Added to the contract'}</strong><strong style={{ fontSize: 22 }}>{money2(s.amount)}</strong></div>
+          <div className="small muted">Contract before this change: {money2(s.contract_amount)}. After: {money2(Number(s.contract_amount) + Number(s.amount))}.</div>
+        </>}
+        {d.state === 'open' ? (
+          <div className="card stack no-print">
+            <h2>Sign</h2>
+            <div className="form"><Field label="Your full name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field><Field label="Title" hint="optional"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field></div>
+            <Field label="Signature"><SignaturePad onChange={setSig} /></Field>
+            <p className="small muted" style={{ margin: 0 }}>By accepting, you agree to this {d.kind === 'proposal' ? 'proposal' : 'change order'} and that your typed name and drawn signature are your electronic signature.</p>
+            <div className="row"><button className="btn good" disabled={busy} onClick={() => submit('accepted')}>Accept and sign</button><button className="btn ghost" disabled={busy} onClick={() => submit('declined')}>Decline</button></div>
+          </div>
+        ) : <div className={`callout ${d.state === 'accepted' ? 'good' : d.state === 'declined' ? 'bad' : 'warn'}`}>
+          {d.state === 'accepted' && <>Accepted and signed by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.</>}
+          {d.state === 'declined' && <>Declined by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.</>}
+          {d.state === 'expired' && 'This link has expired. Ask the contractor for a new one.'}
+          {d.state === 'revoked' && 'This version was replaced. Ask the contractor for the current link.'}
+        </div>}
+      </div>
+    </div>
+  )
+}

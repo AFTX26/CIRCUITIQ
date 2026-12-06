@@ -1,0 +1,115 @@
+// Owner-only settings: the company, the rules for crew work orders and pay, people and invitations, and the lists
+// the rest of the system picks from.
+import { useState } from 'react'
+import { db, q, useLoad, act } from '../lib/db'
+import { Crud, FormFields, FormModal, Loading, PageHead, Tabs, cell, useForm } from '../components/forms'
+import { Icon, Pill, useToast } from '../components/ui'
+import { useSession } from '../lib/session'
+import { CREW_PHASES, PHASES, ROLES } from '../lib/constants'
+import { cleanEmail } from '../lib/format'
+
+function SettingsForm({ fields, note }) {
+  const s = useSession(); const toast = useToast(); const form = useForm(fields, s.company); const [busy, setBusy] = useState(false)
+  const save = async () => {
+    const r = form.read(); if (r.error) { toast(r.error, 'bad'); return }
+    setBusy(true); if (await act(toast, () => q(db('companies').update(r.values).eq('id', s.company.id)), 'Saved')) await s.reload(); setBusy(false)
+  }
+  return <div className="card stack">{note}<FormFields fields={fields} form={form} /><div><button className="btn primary" disabled={busy} onClick={save}>{Icon.save}Save</button></div></div>
+}
+
+const COMPANY = [
+  { key: 'name', label: 'Company name', required: true }, { key: 'license_no', label: 'Contractor license number' }, { key: 'phone', label: 'Phone', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'address', label: 'Address', span2: true },
+  { key: 'timezone', label: 'Time zone', type: 'select', required: true, options: { 'America/Chicago': 'Central', 'America/New_York': 'Eastern', 'America/Denver': 'Mountain', 'America/Phoenix': 'Arizona', 'America/Los_Angeles': 'Pacific' } },
+  { key: 'default_labor_rate', label: 'Estimate default: labor rate per hour', type: 'money' }, { key: 'default_burden_pct', label: 'Estimate default: labor burden %', type: 'number' }, { key: 'default_overhead_pct', label: 'Estimate default: overhead %', type: 'number' },
+  { key: 'default_profit_pct', label: 'Estimate default: profit %', type: 'number' }, { key: 'default_tax_pct', label: 'Estimate default: sales tax on material %', type: 'number' },
+  { key: 'proposal_terms', label: 'Terms printed on every proposal', type: 'textarea', rows: 6 },
+]
+const CREWPAY = [
+  { key: 'sqft_definition', label: 'What counts as square feet under roof', type: 'textarea', rows: 2, hint: 'shown on estimates and jobs' },
+  { key: 'response_window_hours', label: 'Hours a crew has to answer a work order', type: 'number', min: 1, required: true }, { key: 'holdback_pct', label: 'Holdback % released when the inspection passes', type: 'number', min: 0, hint: '0 = no holdback' },
+  { key: 'pay_cycle', label: 'Crew pay cycle', type: 'select', required: true, options: { weekly: 'Weekly', biweekly: 'Every two weeks', semimonthly: 'Twice a month', monthly: 'Monthly' } }, { key: 'reminder_days', label: 'Days ahead to warn of an expiring document', type: 'number', min: 1, required: true },
+  { key: 'ten99_threshold', label: '1099 reporting threshold', type: 'money', hint: 'confirm with your CPA' }, { key: 'require_photos_on_complete', label: 'Crews must add a photo to mark work complete', type: 'checkbox' },
+  { key: 'require_w9', label: 'A W-9 is required', type: 'checkbox' }, { key: 'require_agreement', label: 'A signed master agreement is required', type: 'checkbox' }, { key: 'require_coi', label: 'A current insurance certificate is required', type: 'checkbox' }, { key: 'require_licenses', label: 'Current licenses for every crew member are required', type: 'checkbox' },
+  { key: 'agreement_text', label: 'Master subcontract agreement (crew leads read and sign this)', type: 'textarea', rows: 10 }, { key: 'waiver_text', label: 'Lien waiver signed with each crew invoice', type: 'textarea', rows: 6 },
+]
+
+function People() {
+  const s = useSession(); const [edit, setEdit] = useState(null); const tick = 0
+  const { data, loading, error, reload } = useLoad(async () => { const [people, crews] = await Promise.all([q(db('profiles').select('*').order('full_name')), q(db('crews').select('id, name').order('name'))]); return { people, crews } }, [tick])
+  if (loading || error) return <Loading error={error} />
+  const crew = Object.fromEntries(data.crews.map((c) => [c.id, c.name]))
+  const office = Object.fromEntries(Object.entries(ROLES).filter(([k]) => k !== 'crew_lead'))
+  const save = async (v) => { await q(db('profiles').update(v).eq('id', edit.id)); reload(); if (edit.id === s.user.id) s.reload() }
+  return (
+    <div className="stack">
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Login</th><th /></tr></thead>
+        <tbody>{data.people.map((p) => <tr key={p.id}><td><strong>{p.full_name || '—'}</strong></td><td>{p.email}</td><td>{ROLES[p.role]}{p.crew_id && <span className="muted small"> · {crew[p.crew_id]}</span>}</td><td>{p.active ? <Pill color="#16803C">On</Pill> : <Pill>Off</Pill>}</td>
+          <td className="acts"><button className="icon-btn" aria-label="Edit" onClick={() => setEdit(p)}>{Icon.edit}</button></td></tr>)}</tbody></table></div>
+      <Crud title="Invitations" table="invites" where={(b) => b.is('accepted_at', null)} order="created_at" noun="invitation" addLabel="Invite someone" reloadKey={tick}
+        empty="Invite office staff and field employees here. Invite a crew lead from the crew’s own page."
+        beforeSave={(v) => ({ ...v, email: cleanEmail(v.email).toLowerCase() })}
+        fields={[{ key: 'full_name', label: 'Name', required: true }, { key: 'email', label: 'Email', required: true }, { key: 'role', label: 'Role', type: 'select', required: true, options: office, default: 'employee' }, { key: 'hourly_cost', label: 'Loaded hourly cost', type: 'money', hint: 'employees, for job costing' }]}
+        columns={[{ key: 'full_name', label: 'Name' }, { key: 'email', label: 'Email' }, { label: 'Role', render: (r) => <>{ROLES[r.role]}{r.crew_id && <span className="muted small"> · {crew[r.crew_id]}</span>}</> }, { label: 'Invited', render: cell.date('created_at') }]} />
+      <p className="small faint">The person creates their account at {window.location.origin} with the invited email address and confirms it; they then join with the role you chose. This version doesn’t send the invitation email for you, so let them know.</p>
+      {edit && <FormModal title={edit.full_name || edit.email} initial={edit} onClose={() => setEdit(null)} onSave={save}
+        fields={[{ key: 'full_name', label: 'Name' }, { key: 'phone', label: 'Phone', type: 'tel' }, ...(edit.role === 'crew_lead' ? [] : [{ key: 'role', label: 'Role', type: 'select', required: true, options: office }]),
+          { key: 'hourly_cost', label: 'Loaded hourly cost', type: 'money', hint: 'for job costing' }, { key: 'active', label: 'Login is on', type: 'checkbox' }]} />}
+    </div>
+  )
+}
+
+function Checklists() {
+  const toast = useToast(); const [tick, setTick] = useState(0)
+  const { data, loading, error } = useLoad(() => q(db('checklist_templates').select('*')), [tick])
+  const [text, setText] = useState({})
+  if (loading || error) return <Loading error={error} />
+  const save = async (phase) => {
+    const items = (text[phase] ?? '').split('\n').map((x) => x.trim()).filter(Boolean); const row = data.find((r) => r.phase === phase)
+    await act(toast, () => (row ? q(db('checklist_templates').update({ items }).eq('id', row.id)) : q(db('checklist_templates').insert({ phase, items }))), 'Saved'); setTick((t) => t + 1)
+  }
+  return <div className="grid2">{Object.entries(CREW_PHASES).map(([ph, label]) => { const cur = (data.find((r) => r.phase === ph)?.items || []).join('\n'); return (
+    <div className="card stack" key={ph}><div><h2>{label} checklist</h2><p className="muted small" style={{ margin: 0 }}>One item per line. Copied onto each new work order; the crew ticks every item before marking the work complete.</p></div>
+      <textarea className="input" rows={8} value={text[ph] ?? cur} onChange={(e) => setText((t) => ({ ...t, [ph]: e.target.value }))} aria-label={`${label} checklist`} /><div><button className="btn" onClick={() => save(ph)}>{Icon.save}Save</button></div></div>) })}</div>
+}
+
+function Lists() {
+  const [which, setWhich] = useState('adders')
+  const { data: codes } = useLoad(() => q(db('cost_codes').select('id, code, name').order('code')), [])
+  const codeOpts = (codes || []).map((c) => [c.id, `${c.code} ${c.name}`])
+  return (
+    <div className="stack">
+      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['assemblies', 'Assemblies'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
+      {which === 'adders' && <Crud title="Adders" table="adders" order="name" asc noun="adder" empty="The priced extras outside the base rate: fixtures over the standard count, service upgrades, high ceilings, return trips."
+        fields={[{ key: 'name', label: 'Adder', required: true }, { key: 'unit', label: 'Unit', default: 'ea' }, { key: 'price', label: 'Price paid to the crew, per unit', type: 'money', required: true }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        columns={[{ key: 'name', label: 'Adder' }, { key: 'unit', label: 'Unit' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
+      {which === 'assemblies' && <Crud title="Assemblies" table="assemblies" order="name" asc noun="assembly" empty="An assembly is one installed thing priced as a unit: its material cost and the labor hours to install it. Estimates are built from these."
+        fields={[{ key: 'name', label: 'Assembly', required: true, span2: true }, { key: 'category', label: 'Category' }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'unit', label: 'Unit', default: 'ea' },
+          { key: 'material_cost', label: 'Material cost each', type: 'money' }, { key: 'labor_hours', label: 'Labor hours each', type: 'number' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: codeOpts }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        columns={[{ key: 'name', label: 'Assembly' }, { key: 'category', label: 'Category' }, { label: 'Phase', render: (r) => PHASES[r.phase] }, { label: 'Material', num: true, render: cell.money('material_cost') }, { label: 'Hours', num: true, render: (r) => Number(r.labor_hours) }, { label: 'In use', render: cell.yes('active') }]} />}
+      {which === 'checklists' && <Checklists />}
+      {which === 'codes' && <Crud title="Cost codes" table="cost_codes" order="code" asc noun="cost code"
+        fields={[{ key: 'code', label: 'Code', required: true }, { key: 'name', label: 'Name', required: true }, { key: 'kind', label: 'Kind', type: 'select', required: true, options: { labor: 'In-house labor', sub: 'Subcontract crew', material: 'Material', other: 'Other' }, default: 'other' }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        columns={[{ key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }, { key: 'kind', label: 'Kind' }, { label: 'In use', render: cell.yes('active') }]} />}
+      {which === 'stages' && <Crud title="Lead stages" table="lead_stages" order="position" asc noun="stage"
+        fields={[{ key: 'name', label: 'Stage', required: true }, { key: 'position', label: 'Order', type: 'number' }, { key: 'color', label: 'Color', placeholder: '#1F6FEB' }, { key: 'is_won', label: 'This stage means won', type: 'checkbox' }, { key: 'is_lost', label: 'This stage means lost', type: 'checkbox' }]}
+        columns={[{ label: 'Stage', render: (r) => <Pill color={r.color}>{r.name}</Pill> }, { key: 'position', label: 'Order' }, { label: '', render: (r) => (r.is_won ? 'Won' : r.is_lost ? 'Lost' : '') }]} />}
+      {which === 'scope' && <Crud title="Inclusions and exclusions" table="scope_library" order="position" asc noun="item" empty="Standard wording to drop into a proposal’s inclusions and exclusions."
+        fields={[{ key: 'kind', label: 'Kind', type: 'select', required: true, options: { inclusion: 'Inclusion', exclusion: 'Exclusion' }, default: 'exclusion' }, { key: 'position', label: 'Order', type: 'number' }, { key: 'body', label: 'Wording', type: 'textarea', required: true }]}
+        columns={[{ label: 'Kind', render: (r) => (r.kind === 'inclusion' ? 'Inclusion' : 'Exclusion') }, { key: 'body', label: 'Wording' }]} />}
+    </div>
+  )
+}
+
+export function Settings() {
+  const [tab, setTab] = useState('company')
+  return (
+    <div className="stack">
+      <PageHead title="Settings" />
+      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists']]} value={tab} onChange={setTab} />
+      {tab === 'company' && <SettingsForm fields={COMPANY} />}
+      {tab === 'crewpay' && <SettingsForm fields={CREWPAY} note={<div className="callout">These rules apply to new work orders. The agreement and lien waiver wording should come from your attorney; nothing is supplied here. A crew’s signature stores the exact wording they signed.</div>} />}
+      {tab === 'people' && <People />}
+      {tab === 'lists' && <Lists />}
+    </div>
+  )
+}

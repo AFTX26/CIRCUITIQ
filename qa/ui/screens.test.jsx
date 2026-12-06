@@ -1,0 +1,229 @@
+// Every screen, rendered for each role against the database left by qa/sql/10_one_house.sql (one house taken from
+// lead to payment). A screen passes when it finishes loading with no React error and no load error, shows what
+// that role should see, and doesn't show what it shouldn't.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+
+vi.mock('../../src/lib/supabase', async () => await import('./fakeSupabase.js'))
+import App from '../../src/App'
+import { SessionProvider } from '../../src/lib/session'
+import { ToastProvider } from '../../src/components/ui'
+import { admin, pool, signInAs, supabase } from './fakeSupabase.js'
+
+const U = {}; const ID = {}
+beforeAll(async () => {
+  for (const r of await admin('select id, email from auth.users')) U[r.email.split('@')[0] + (r.email.includes('b.test') ? '_b' : '')] = r
+  const one = async (sql) => (await admin(sql))[0]?.id
+  ID.job = await one('select id from jobs order by created_at limit 1')
+  ID.wo = await one("select id from work_orders where phase = 'rough'"); ID.wo2 = await one("select id from work_orders where phase = 'trim'")
+  ID.crew1 = await one("select id from crews where name = 'Rough Riders'"); ID.est = await one("select id from estimates where status = 'accepted'")
+  ID.pa = await one('select id from pay_apps order by number limit 1'); ID.token = (await admin("select token from sign_links where kind = 'proposal'"))[0].token
+  if (!ID.job || !ID.wo || !U.owner) throw new Error('Run qa/run.sh first: the test database has no scenario in it.')
+})
+afterEach(cleanup)
+afterAll(() => pool.end())
+
+const settled = (c) => waitFor(() => { const t = c.textContent; if (!t.trim() || /Loading…/.test(t)) throw new Error(`still loading: ${t.slice(0, 80)}`) }, { timeout: 15000, interval: 40 })
+const LOAD_ERRORS = /permission denied|does not exist|Couldn’t load|violates|syntax error|invalid input|is not a function|Cannot read|undefined/i
+
+async function open(who, route) {
+  signInAs(who ? U[who] : null)
+  const errors = []
+  const spy = vi.spyOn(console, 'error').mockImplementation((...a) => { const m = a.map(String).join(' '); if (!/not wrapped in act|inside a test was not wrapped/.test(m)) errors.push(m.slice(0, 300)) })
+  const view = render(<MemoryRouter initialEntries={[route]}><ToastProvider><SessionProvider><App /></SessionProvider></ToastProvider></MemoryRouter>)
+  const check = async (has = [], hasNot = []) => {
+    await settled(view.container); await new Promise((r) => setTimeout(r, 60)); await settled(view.container)
+    const text = view.container.textContent
+    expect(errors, `console errors on ${route} as ${who}`).toEqual([])
+    const bad = [...view.container.querySelectorAll('.callout.bad, .toast.bad')].map((e) => e.textContent).filter((t) => LOAD_ERRORS.test(t))
+    expect(bad, `load errors on ${route} as ${who}`).toEqual([])
+    for (const t of has) expect(text, `${route} as ${who}`).toContain(t)
+    for (const t of hasNot) expect(text, `${route} as ${who}`).not.toContain(t)
+    return text
+  }
+  const tab = async (label, has = [], hasNot = []) => {
+    const b = [...view.container.querySelectorAll('.tabs button, .seg button')].find((x) => x.textContent === label)
+    expect(b, `tab "${label}" on ${route}`).toBeTruthy()
+    fireEvent.click(b); await new Promise((r) => setTimeout(r, 30))
+    return check(has, hasNot)
+  }
+  return { ...view, check, tab, done: () => spy.mockRestore() }
+}
+const see = async (who, route, has, hasNot) => { const v = await open(who, route); await v.check(has, hasNot); v.done() }
+
+describe('owner', () => {
+  it('dashboard', () => see('owner', '/', ['Backlog', 'Receivables', 'Crew pay due', 'Over budget', 'Bluebonnet Homes']))
+  it('sales', async () => {
+    await see('owner', '/leads', ['Lot 14 Sage Meadow', 'Won'])
+    await see('owner', '/customers', ['Bluebonnet Homes'])
+    await see('owner', '/estimates', ['Lot 14 Sage Meadow', '$2,216.94', 'Accepted'])
+    const v = await open('owner', `/estimates/${ID.est}`)
+    await v.check(['$2,216.94', 'Accepted by Bo Builder', '2,550', 'Open job', '$1,832.18', '$0.87'])
+    const lines = [...v.container.querySelectorAll('input[aria-label="Description"]')]      // typed values live in the inputs, not in the page text
+    expect(lines.map((i) => i.value)).toEqual(['Duplex receptacle, rough', 'Device and plate, trim', 'Under-cabinet lighting (alternate)'])
+    expect(lines.every((i) => i.disabled), 'a sent estimate is read-only').toBe(true)
+    v.done()
+  })
+  it('job, every tab', async () => {
+    await see('owner', '/jobs', ['J-1', 'Lot 14 Sage Meadow', '2,650'])
+    const v = await open('owner', `/jobs/${ID.job}`)
+    await v.check(['J-1 Lot 14 Sage Meadow', 'Final', '$2,716.94', 'Locked', 'WO-1 · Rough Riders', 'WO-2 · Trim Team', 'Ready since'])
+    await v.tab('Costs', ['Cost per sq ft', '$340.00', '$1,300.00', '$795.00', '$2,835.00', '$400.00', 'This job’s cost has passed its budget', 'Wire and boxes'])
+    await v.tab('Permits and inspections', ['Inspections', 'Passed', 'WO-2 Trim'])
+    await v.tab('Change orders', ['Add EV charger circuit', '$500.00', 'Approved', 'Bo Builder'])
+    await v.tab('Billing', ['Application for payment no. 1', '$900.00', 'Schedule of values', 'Rough-in', 'CO 1: Add EV charger circuit'])
+    await v.tab('Files and field', ['Set meter can and ground rods.', '2 ground rods'])
+    await v.tab('History', ['Square footage revised', 'Change order approved'])
+    v.done()
+  })
+  it('crew board and work orders', async () => {
+    await see('owner', '/board', ['Rough Riders', 'Trim Team', 'Ready, no work order'])
+    await see('owner', '/work-orders?status=all', ['WO-1', 'WO-2', 'Rough Riders', '$1,300.00', '$795.00'])
+    await see('owner', `/work-orders/${ID.wo}`, ['WO-1 Rough-in', 'rev 2', '2,650 sq ft under roof × $0.50 per sq ft', '$1,325.00', 'Extra can light × 5', 'Backcharge: Patch drywall', '$1,300.00', 'Paid', 'Boxes set to plan and at height', 'Revised for new square footage'])
+    await see('owner', `/work-orders/${ID.wo2}`, ['WO-2 Trim', '$795.00', 'Holdback', '$79.50', 'Holdback invoice'])
+  })
+  it('crews', async () => {
+    await see('owner', '/crews', ['Rough Riders', 'Compliant', '100%'])
+    await see('owner', `/crews/${ID.crew1}`, ['Compliant: W-9, agreement, insurance and licenses are all current.', 'Signed by Lou Lead', 'Lou Lead', 'J-1001', '$0.50', '$0.60', 'not yet', 'Insurance certificate: coi.pdf'])
+  })
+  it('crew pay, every tab', async () => {
+    const v = await open('owner', '/payables')
+    await v.check(['Confirmed, ready to pay', '$715.50', 'Signed by Lee Lead'])
+    await v.tab('Payment runs', ['Run 1', 'ACH · Batch 0042', '$1,300.00'])
+    await v.tab('1099 totals', ['Rough Riders LLC', '$1,300.00', 'Under threshold'])
+    v.done()
+  })
+  it('billing and pay application', async () => {
+    await see('owner', '/billing', ['INV-2', 'Application for payment no. 2', '$225.00'])
+    await see('owner', `/pay-apps/${ID.pa}`, ['Application for payment no. 1', 'Original contract sum', '$2,216.94', 'Net change by change orders', '$500.00', 'Contract sum to date', '$2,716.94',
+      'Total completed and stored to date (column G)', '$1,000.00', 'Retainage (10%)', '$100.00', 'Less previous payments', 'Current payment due', '$900.00', 'Balance to finish', '$1,816.94'])
+  })
+  it('employees and settings, every tab', async () => {
+    const t = await open('owner', '/time'); await t.check(['Manny Employee', '8.00 hours', 'Approved']); await t.tab('Schedule', ['Set meter can', 'Done']); t.done()
+    const v = await open('owner', '/settings')
+    await v.check(['Company name', 'Terms printed on every proposal'])
+    await v.tab('Crew work orders and pay', ['What counts as square feet under roof', 'Holdback %', 'Master subcontract agreement'])
+    await v.tab('People', ['Olive Owner', 'Crew lead (subcontractor)', 'Rough Riders', 'Invitations'])
+    await v.tab('Lists', ['Extra can light', '$12.00'])
+    for (const l of ['Assemblies', 'Checklists', 'Cost codes', 'Lead stages', 'Inclusions and exclusions']) await v.tab(l)
+    v.done()
+  })
+  it('adds a customer through the form', async () => {
+    const v = await open('owner', '/customers'); await v.check(['Bluebonnet Homes'])
+    fireEvent.click([...v.container.querySelectorAll('button')].find((b) => b.textContent.includes('Add customer')))
+    const dlg = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+    fireEvent.change(dlg.querySelector('input'), { target: { value: 'Lone Star Builders' } })
+    fireEvent.click([...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Save'))
+    await waitFor(() => expect(v.container.textContent).toContain('Lone Star Builders'), { timeout: 8000 })
+    await v.check(); v.done()
+    await admin("delete from customers where name = 'Lone Star Builders'")
+  })
+})
+
+describe('other office roles see less', () => {
+  it('scheduler: work orders and what they pay, but no contract amounts, crew invoices or rates', async () => {
+    await see('sched', '/', ['Waiting for approval'], ['Backlog', 'Receivables', 'Crew pay due'])
+    await see('sched', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'WO-1 · Rough Riders', 'House is ready for rough-in'], ['$2,716.94', 'Contract', 'Costs', 'Billing'])
+    await see('sched', `/work-orders/${ID.wo}`, ['WO-1 Rough-in', '$1,300.00'], ['Crew invoice', 'Adder', 'Backcharge$'])
+    await see('sched', '/work-orders?status=all', ['WO-1', '$1,300.00'])
+    await see('sched', `/crews/${ID.crew1}`, ['Lou Lead'], ['Rates per square foot', '$0.50'])
+    await see('sched', '/payables', ['Not available'])
+    await see('sched', '/settings', ['Not available'])
+  })
+  it('estimator: sales only', async () => {
+    await see('est', '/', ['Leads in the pipeline'], ['Receivables', 'Crew pay due', 'Waiting for approval'])
+    await see('est', `/estimates/${ID.est}`, ['$2,216.94'])
+    await see('est', '/work-orders', ['Not available'])
+    await see('est', '/payables', ['Not available'])
+    await see('est', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', '$2,716.94'], ['WO-1 · Rough Riders', 'Costs', '$1,300.00'])
+  })
+  it('accounting and project manager', async () => {
+    await see('acct', '/payables', ['$715.50', 'Payment runs'])
+    await see('acct', '/billing', ['INV-2'])
+    await see('pm', `/work-orders/${ID.wo2}`, ['WO-2 Trim', '$795.00'])
+    await see('pm', '/payables', ['$715.50'], ['Payment runs', '1099 totals'])
+  })
+})
+
+describe('crew lead', () => {
+  it('sees only their own crew', async () => {
+    await see('lead1', '/crew', ['Rough Riders', 'Rough-in · 14 Sage Meadow Ln', '$1,300.00'], ['Trim Team', '$795.00', 'Backlog'])
+    await see('lead1', `/crew/work-orders/${ID.wo}`, ['Rough-in', 'Bluebonnet Homes', '$1,300.00', '2,650 sq ft under roof', 'Approved and paid'], ['$2,716.94'])
+    await see('lead1', `/crew/work-orders/${ID.wo2}`, ['This work order isn’t yours anymore'], ['$795.00'])
+    await see('lead1', '/crew/pay', ['Paid this year', '$1,300.00', 'Invoice 1'], ['$715.50', '$79.50'])
+    await see('lead1', '/crew/compliance', ['Everything is current', 'Signed by Lou Lead', 'W-9: w9.pdf', 'J-1001'])
+    await see('lead1', '/work-orders', ['Rough Riders'], ['WO-2'])      // office routes don't exist for a crew lead: lands on the crew home
+    await see('lead1', '/settings', ['Rough Riders'], ['Company name'])
+  })
+  it('the other crew sees its own', async () => {
+    await see('lead2', '/crew/pay', ['$715.50', '$79.50', 'Confirm below to get paid'], ['$1,300.00'])
+    await see('lead2', `/crew/work-orders/${ID.wo}`, ['This work order isn’t yours anymore'], ['$1,300.00'])
+  })
+})
+
+describe('field employee', () => {
+  it('schedule, time and job, with no money anywhere', async () => {
+    await see('emp', '/field', ['Hi Manny', 'Clock in', 'J-1 Lot 14 Sage Meadow', 'Set meter can'], ['$'])
+    await see('emp', '/field/time', ['My time', '8.00 h', 'Approved'], ['$'])
+    await see('emp', `/field/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'Set meter can and ground rods.', '2 ground rods'], ['$'])
+    await see('emp', '/payables', ['Hi Manny'], ['Crew pay'])
+  })
+})
+
+describe('no account', () => {
+  it('customer opens the signed proposal', () => see(null, `/sign/${ID.token}`, ['Acme Electric', 'Proposal: Lot 14 Sage Meadow', '$2,216.94', 'Accepted and signed by Bo Builder', 'Net 10.'], ['Material each', '$4.00']))
+  it('a bad link says so', () => see(null, '/sign/nope', ['This link isn’t valid']))
+  it('another company sees none of it', async () => {
+    await see('owner_b', '/jobs', ['No jobs yet'], ['Lot 14 Sage Meadow'])
+    await see('owner_b', `/jobs/${ID.job}`, ['Job not found'])
+    await see('owner_b', `/work-orders/${ID.wo}`, ['Work order not found'])
+    await see('owner_b', '/crews', ['No crews yet'], ['Rough Riders'])
+  })
+})
+
+// A second house taken through the crew flow by clicking the real screens: the crew lead accepts, works the
+// checklist and marks it complete; the project manager approves; the crew lead confirms the invoice and signs.
+describe('the crew flow, clicked through', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); expect(b.disabled, `"${label}" is enabled`).toBe(false); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+  const ok = (r) => { if (r.error) throw new Error(r.error.message); return r.data }
+  it('accept, checklist, complete, approve, confirm and sign', async () => {
+    signInAs(U.owner)
+    const [job] = ok(await supabase.from('jobs').insert({ name: 'Lot 15 Sage Meadow', address: '15 Sage Meadow Ln', plan_name: 'The Pecan', sqft_living: 1800, sqft_garage: 400, contract_amount: 1900 }).select('id'))
+    signInAs(U.sched)
+    ok(await supabase.from('job_phases').update({ ready: true }).eq('job_id', job.id).eq('phase', 'rough'))
+    const wo = ok(await supabase.rpc('wo_create', { p_job: job.id, p_crew: ID.crew1, p_phase: 'rough', p_target_start: '2030-01-07', p_target_end: '2030-01-08', p_scope: 'Rough-in per plan.' }))
+    ok(await supabase.rpc('wo_send', { p_id: wo }))
+
+    let v = await open('lead1', `/crew/work-orders/${wo}`)
+    await v.check(['Answer by', '$1,100.00', '2,200 sq ft under roof', '15 Sage Meadow Ln', 'Propose another date', 'Decline'])
+    click(v.container, 'Accept'); click(await dialog(), 'Accept')
+    await shows(v, 'Mark complete')
+    await v.check(['Scheduled', 'Tick every checklist item first.'])
+    for (const box of v.container.querySelectorAll('.checklist input')) fireEvent.click(box)
+    await waitFor(() => expect(v.container.textContent).not.toContain('Tick every checklist item first.'))
+    click(v.container, 'Mark complete')
+    await shows(v, 'Waiting for the office to approve')
+    await v.check(); v.done(); cleanup()
+
+    v = await open('pm', `/work-orders/${wo}`)
+    await v.check(['The crew marked this complete', 'Lot 15 Sage Meadow'])
+    click(v.container, 'Approve'); click(await dialog(), 'Approve and create the crew invoice')
+    await shows(v, 'Approved, invoiced')
+    await v.check(['Crew invoice', 'Waiting for crew to confirm']); v.done(); cleanup()
+
+    v = await open('lead1', '/crew/pay')
+    await v.check(['For you to confirm', '$990.00', 'Holdback of $110.00', 'Confirm below to get paid'])   // the company holds back 10% until inspection
+    fireEvent.click([...v.container.querySelectorAll('button.wo-card')].find((b) => b.textContent.includes('15 Sage Meadow Ln')))
+    const d = await dialog()
+    expect(d.textContent).toContain('Conditional waiver text.')
+    fireEvent.change(d.querySelector('input'), { target: { value: 'Lou Lead' } })
+    click(d, 'Confirm and sign')
+    await shows(v, 'Confirmed, ready to pay')
+    await v.check(); v.done()
+    const [inv] = await admin('select status, amount, waiver_name from crew_invoices where work_order_id = $1', [wo])
+    expect(inv).toEqual({ status: 'confirmed', amount: 990, waiver_name: 'Lou Lead' })
+  })
+})
