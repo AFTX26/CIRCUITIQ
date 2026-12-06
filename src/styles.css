@@ -85,8 +85,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .wordmark { display: inline-flex; align-items: center; gap: 9px; font-family: var(--f-display); font-weight: 700; font-size: 19px; letter-spacing: .02em; line-height: 1; }
 .wordmark b { font-weight: 700; color: var(--brand-cyan); }
 .main { min-width: 0; display: flex; flex-direction: column; }
+.stack > *, .grid2 > *, .grid3 > *, .grid4 > *, .card { min-width: 0; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
 .topbar .menu-btn { display: none; }
+.topbar-brand { display: none; color: var(--ink); } .topbar-brand:hover { text-decoration: none; } .topbar-brand .wordmark { font-size: 17px; gap: 7px; }
 .page { padding: 22px 24px 60px; max-width: 1280px; width: 100%; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .page-head p { margin: 4px 0 0; color: var(--muted); }
@@ -96,7 +98,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .rail { position: fixed; inset: 0 auto 0 0; width: 250px; z-index: 60; transform: translateX(-100%); transition: transform .18s; }
   .rail.open { transform: none; box-shadow: var(--shadow); }
   .rail-scrim { position: fixed; inset: 0; background: rgba(10, 16, 30, .45); z-index: 55; }
-  .topbar { padding: 10px 14px; } .topbar .menu-btn { display: inline-flex; }
+  .topbar { padding: 8px 10px; gap: 6px; } .topbar .menu-btn { display: inline-flex; } .topbar-brand { display: inline-flex; }
   .page { padding: 16px 14px 90px; }
 }
 
@@ -132,7 +134,7 @@ textarea.input { min-height: 84px; resize: vertical; }
 .card > h2, .card > .row > h2 { margin-bottom: 2px; }
 .card .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; } .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-@media (max-width: 980px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr 1fr; } } @media (max-width: 600px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr; } }
+@media (max-width: 980px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr 1fr; } } @media (max-width: 600px) { .grid2, .grid3 { grid-template-columns: 1fr; } .grid4 { grid-template-columns: 1fr 1fr; gap: 10px; } .grid4 .kpi { padding: 10px 12px; } .grid4 .kpi .k { font-size: 11px; } .grid4 .kpi .v { font-size: 22px; } }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .kpi .k { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .kpi .v { font-family: var(--f-display); font-size: 26px; font-weight: 600; margin-top: 2px; } .kpi .s { font-size: 13px; color: var(--muted); }
@@ -158,6 +160,27 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .tbl tfoot td { font-weight: 700; background: var(--sunken); border-top: 1px solid var(--line-strong); }
 .tbl .acts { text-align: right; white-space: nowrap; }
 .tbl td .input { min-height: 32px; padding: 4px 8px; }
+/* Phones: each row becomes a card. The first cell is the card's title; every other value sits beside its column
+   heading (data-label, set by lib/phoneTables.js). Nothing scrolls sideways. */
+@media screen and (max-width: 700px) {
+  .tbl, .tbl tbody, .tbl tfoot { display: block; width: 100%; }
+  .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tbl tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .tbl tbody tr:last-child { border-bottom: 0; }
+  .tbl tr.click:hover td { background: none; } .tbl tr.click:active { background: var(--sunken); }
+  .tbl td { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 3px 0; border: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .tbl td::before { content: attr(data-label); flex: none; max-width: 45%; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; white-space: normal; }
+  .tbl td[data-label=""]::before, .tbl td:not([data-label])::before { content: none; }
+  .tbl td:first-child { font-size: 15px; text-align: left; justify-content: flex-start; padding-bottom: 4px; } .tbl td:first-child::before { content: none; }
+  .tbl td:empty { display: none; }
+  .tbl td.acts { justify-content: flex-end; padding-top: 6px; } .tbl td.acts::before { content: none; }
+  .tbl td.num, .tbl td.right, .tbl td.nowrap { white-space: normal; }
+  .tbl td .input, .tbl td select.input { max-width: 58%; text-align: right; }
+  .tbl td:first-child .input { max-width: none; width: 100%; text-align: left; }
+  .tbl tfoot tr { background: var(--sunken); } .tbl tfoot td { background: none; border: 0; }
+  .page-head { margin-bottom: 12px; } .page-head h1 { font-size: 22px; }
+  .card { padding: 14px; }
+}
 
 /* ---------- modal, toast ---------- */
 .mback { position: fixed; inset: 0; background: rgba(10, 16, 30, .5); display: grid; place-items: center; z-index: 100; padding: 14px; }

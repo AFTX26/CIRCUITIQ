@@ -5,6 +5,9 @@ import App from './App'
 import { SessionProvider } from './lib/session'
 import { ToastProvider } from './components/ui'
 import './styles.css'
+import { watchTables } from './lib/phoneTables'
+
+watchTables()
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

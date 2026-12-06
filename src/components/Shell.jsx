@@ -128,6 +128,7 @@ export function OfficeShell({ children }) {
       <div className="main">
         <header className="topbar">
           <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setOpen(true)}>{Icon.menu}</button>
+          <Link to="/" className="topbar-brand" aria-label="Dashboard"><Wordmark size={22} name={APP_SHORT} /></Link>
           <div className="grow" />
           <Bell /><Account />
         </header>

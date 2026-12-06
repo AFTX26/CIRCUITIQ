@@ -51,20 +51,41 @@ Local development: copy `.env.example` to `.env.local`, then `npm install` and `
 
 ## Tests
 
-`npm test` runs four things (PostgreSQL 16 needed; start a throwaway server with `eval "$(qa/local-pg.sh)"`):
+`npm test` runs five things (PostgreSQL 16 needed; start a throwaway server with `eval "$(qa/local-pg.sh)"`):
 
 - `qa/unit.mjs`: the estimate math in the browser gives the same figures as the database.
-- `qa/run.sh`: rebuilds a test database from the migrations and runs `qa/sql/10_one_house.sql`, which takes one house
-  from lead to final payment as the real roles and checks about 110 rules along the way (pay math, status rules,
-  crews walled off from each other, a second company seeing nothing), then `11_privileges.sql`.
+- `qa/outbox.test.mjs`: the email and text sender with both providers faked: what goes on the wire, and how each
+  answer (sent, busy, rejected, not connected) is read.
+- `qa/run.sh`: rebuilds a test database from the migrations and runs `qa/sql/1*.sql`: one house from lead to final
+  payment as the real roles (pay math, status rules, crews walled off from each other, a second company seeing
+  nothing), privileges, the sample data going in and coming back out, and the email and text queue.
 - `qa/check-queries.mjs`: every table, column and function the screens use exists in the schema.
-- `vitest run`: every screen rendered for every role against that database, plus the crew flow clicked through
-  (accept, checklist, complete, approve, confirm and sign).
+- `vitest run`: every screen rendered for every role against that database, plus the crew flow, sample data and
+  notification settings clicked through.
+
+`npm run test:visual` (needs Chrome and Python's Playwright) opens every screen in a real browser as the owner, a crew
+lead and a field employee, at phone and desktop width, against the same test database. It fails if a page scrolls
+sideways, shows a load error or logs a console error, and leaves screenshots in `/tmp/shots`.
+
+After applying migrations to a Supabase project, run `qa/fingerprint.sql` there and on the local test database: the
+rows must match.
+
+## Sample data
+
+Settings, Sample data loads two builders, four crews and eight houses at every stage, and removes them again
+(`demo_load` / `demo_clear`, migration 0012). Records entered by hand are left alone.
+
+## Email and text
+
+Every notification is queued in `public.outbox` for email and/or text by the recipient's own settings (account menu,
+Notifications), and invitations are emailed. The `send-outbox` edge function sends the queue once a minute. Set these
+as function secrets in Supabase to connect the providers: `RESEND_API_KEY` and `MAIL_FROM` for email;
+`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` for texts. Until then messages are marked "Not sent" with
+the reason and everything still shows under the bell. `platform.site_url` and `platform.functions_url` hold the site
+address used in links and the project's functions address.
 
 ## Not in this release
 
-- **Email and text delivery.** Notifications show in the app (the bell). Nothing is emailed or texted yet, including
-  invitations; that needs an email and SMS provider.
 - **Plan takeoff from drawings.** Square footage and device counts are typed in. MyDeskCRM's AI-assisted takeoff was
   not carried over.
 - **Moving money.** A payment run records that crews were paid; it doesn't send payments. There is no accounting sync.
