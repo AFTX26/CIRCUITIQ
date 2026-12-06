@@ -229,6 +229,47 @@ describe('sample data, clicked through', () => {
   }, 120000)
 })
 
+describe('email and text', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+  it('the owner tests email, sees the log, and re-sends an invitation', async () => {
+    await admin('delete from outbox')
+    let v = await open('owner', '/settings?tab=delivery')
+    await v.check(['Email', 'Text messages', 'Not tried yet', 'Nothing has been sent yet.', 'RESEND_API_KEY', 'TWILIO_FROM'])
+    click(v.container, 'Email me a test')
+    await shows(v, 'Test from CircuitIQ')
+    await v.check(['owner@a.test', 'Waiting']); v.done(); cleanup()
+    // the sender ran with no email provider connected
+    const [row] = await admin("select id from outbox_claim(5)")
+    await admin("select outbox_done($1, 'skipped', 'Email isn''t connected yet. Add RESEND_API_KEY and MAIL_FROM to the send-outbox function''s secrets.')", [row.id])
+    await see('owner', '/settings?tab=delivery', ['Not connected', 'Not sent', 'Email isn’t connected yet.'.replace('’', "'")])
+    v = await open('owner', '/settings?tab=people')
+    await v.check(['Nina Newhire', 'newhire@a.test', 'Each invitation is emailed to the person.'])
+    click(v.container, 'Email again')
+    await waitFor(async () => expect((await admin("select count(*)::int n from outbox where to_addr = 'newhire@a.test'"))[0].n).toBe(1))
+    v.done()
+  })
+  it('a crew lead turns on texts from the prompt on their home screen', async () => {
+    await see('lead1', '/crew', ['Rough Riders'], ['Turn on text messages'])          // already opted in (qa/sql/13_outbox.sql)
+    const v = await open('lead2', '/crew')
+    await v.check(['Want new work orders by text?'])
+    click(v.container, 'Turn on text messages')
+    const d = await dialog()
+    expect(d.textContent).toContain('Email me at lead2@crew.test')
+    const boxes = d.querySelectorAll('input[type=checkbox]'); expect(boxes.length).toBe(2); expect(boxes[0].checked).toBe(true); expect(boxes[1].checked).toBe(false)
+    fireEvent.click(boxes[1]); click(d, 'Save')
+    await waitFor(() => expect(document.body.textContent).toContain('Enter a mobile number with its area code to get texts.'))
+    fireEvent.change(d.querySelector('input[type=tel]'), { target: { value: '214-555-0122' } }); click(d, 'Save')
+    await waitFor(() => expect(v.container.textContent).not.toContain('Want new work orders by text?'), { timeout: 8000 })
+    v.done()
+    expect((await admin("select notify_email, notify_sms, phone from profiles where email = 'lead2@crew.test'"))[0]).toEqual({ notify_email: true, notify_sms: true, phone: '214-555-0122' })
+    // and the next notification to that crew lead is queued both ways
+    await admin("select _notify((select id from profiles where email = 'lead2@crew.test'), 'Scheduled: WO-2', 'Start Monday.', '/crew')")
+    expect((await admin("select channel, to_addr from outbox where subject = 'Scheduled: WO-2' order by channel"))).toEqual([{ channel: 'email', to_addr: 'lead2@crew.test' }, { channel: 'sms', to_addr: '+12145550122' }])
+  })
+})
+
 describe('the crew flow, clicked through', () => {
   const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); expect(b.disabled, `"${label}" is enabled`).toBe(false); fireEvent.click(b) }
   const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })

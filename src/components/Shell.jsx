@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, Wordmark } from './ui'
+import { FormModal } from './forms'
 import { useSession } from '../lib/session'
-import { db, q, useLoad } from '../lib/db'
+import { db, q, rpc, useLoad } from '../lib/db'
 import { rel } from '../lib/format'
 import { APP_SHORT, ROLES } from '../lib/constants'
 
@@ -67,9 +68,23 @@ function Bell() {
   )
 }
 
+// How this person hears about things besides the bell: email, text, or neither (profile_notify_set, migration 0013).
+export function NotifyPrefs({ onClose }) {
+  const s = useSession()
+  return (
+    <FormModal title="Notifications" onClose={onClose} initial={{ notify_email: s.profile.notify_email, notify_sms: s.profile.notify_sms, phone: s.profile.phone || '' }}
+      onSave={async (v) => { await rpc('profile_notify_set', { p_email: !!v.notify_email, p_sms: !!v.notify_sms, p_phone: v.phone || '' }); await s.reload() }}
+      fields={[{ key: 'notify_email', label: `Email me at ${s.user.email}`, type: 'checkbox' }, { key: 'notify_sms', label: 'Text me', type: 'checkbox' },
+        { key: 'phone', label: 'Mobile number', type: 'tel', hint: 'needed for texts; message and data rates may apply' }]}>
+      <p className="muted" style={{ marginTop: 0 }}>Everything also shows under the bell in the app. Choose how else you want to hear about new work orders, approvals and payments.</p>
+    </FormModal>
+  )
+}
+
 function Account() {
   const s = useSession()
   const [open, setOpen] = useState(false)
+  const [prefs, setPrefs] = useState(false)
   const ref = useRef(null)
   useOutside(ref, () => setOpen(false))
   const theme = () => {
@@ -84,10 +99,12 @@ function Account() {
       {open && (
         <div className="pop" style={{ width: 250, color: 'var(--ink)' }}>
           <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}><strong>{s.profile?.full_name || s.user?.email}</strong><div className="small muted">{ROLES[s.role]}</div><div className="small faint">{s.user?.email}</div></div>
+          <button className="item link-btn" style={{ width: '100%', textAlign: 'left', color: 'var(--ink)' }} onClick={() => { setOpen(false); setPrefs(true) }}>Notifications</button>
           <button className="item link-btn" style={{ width: '100%', textAlign: 'left', color: 'var(--ink)' }} onClick={theme}>Switch light / dark</button>
           <button className="item link-btn" style={{ width: '100%', textAlign: 'left', color: 'var(--ink)' }} onClick={s.signOut}>Sign out</button>
         </div>
       )}
+      {prefs && <NotifyPrefs onClose={() => setPrefs(false)} />}
     </div>
   )
 }

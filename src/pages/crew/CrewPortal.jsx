@@ -9,6 +9,7 @@ import { useSession } from '../../lib/session'
 import { CREW_INV_STATUS, CREW_PHASES, WO_STATUS } from '../../lib/constants'
 import { dayISO, fmtDate, fmtDateTime, money2, todayISO } from '../../lib/format'
 import { InvoiceDetail } from '../Payables'
+import { NotifyPrefs } from '../../components/Shell'
 
 const sum = (l, k = 'amount') => l.reduce((a, x) => a + Number(x[k]), 0)
 
@@ -24,6 +25,7 @@ function WoCard({ w, note }) {
 
 export function CrewHome() {
   const s = useSession()
+  const [prefs, setPrefs] = useState(false)
   const { data, loading, error } = useLoad(async () => {
     const [wos, blockers, crew] = await Promise.all([q(db('work_orders').select('*').order('created_at', { ascending: false })), rpc('crew_compliance', { p_crew: s.profile.crew_id }), q(db('crews').select('name, status').eq('id', s.profile.crew_id).maybeSingle())])
     return { wos, blockers, crew }
@@ -37,6 +39,8 @@ export function CrewHome() {
   return (
     <>
       <div><h1>{data.crew?.name}</h1><p className="muted" style={{ margin: 0 }}>Hi {(s.profile.full_name || '').split(' ')[0]}. Here’s your work.</p></div>
+      {!s.profile.notify_sms && <div className="callout">Want new work orders by text? <button className="link-btn" onClick={() => setPrefs(true)}>Turn on text messages</button> so one doesn’t expire while you’re on a job.</div>}
+      {prefs && <NotifyPrefs onClose={() => setPrefs(false)} />}
       {data.blockers.length > 0 && <Link to="/crew/compliance" className="callout bad" style={{ color: 'inherit', display: 'block' }}><strong>You can’t be sent new work or paid until this is fixed:</strong> {data.blockers.join('; ')}. Tap to fix it.</Link>}
       {answer.length > 0 && <section className="stack gap-s"><h2>Needs your answer</h2>{answer.map((w) => <WoCard key={w.id} w={w} note={<span className="warn">Answer by {fmtDateTime(w.expires_at)}{w.target_start && ` · start ${fmtDate(w.target_start)}`}</span>} />)}</section>}
       <section className="stack gap-s"><h2>Coming up</h2>

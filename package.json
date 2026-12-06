@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "node qa/unit.mjs && bash qa/run.sh && node qa/check-queries.mjs && vitest run"
+    "test": "node qa/unit.mjs && node qa/outbox.test.mjs && bash qa/run.sh && node qa/check-queries.mjs && vitest run"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.1",

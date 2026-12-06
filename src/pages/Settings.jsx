@@ -35,7 +35,7 @@ const CREWPAY = [
 ]
 
 function People() {
-  const s = useSession(); const [edit, setEdit] = useState(null); const tick = 0
+  const s = useSession(); const toast = useToast(); const [edit, setEdit] = useState(null); const tick = 0
   const { data, loading, error, reload } = useLoad(async () => { const [people, crews] = await Promise.all([q(db('profiles').select('*').order('full_name')), q(db('crews').select('id, name').order('name'))]); return { people, crews } }, [tick])
   if (loading || error) return <Loading error={error} />
   const crew = Object.fromEntries(data.crews.map((c) => [c.id, c.name]))
@@ -50,8 +50,9 @@ function People() {
         empty="Invite office staff and field employees here. Invite a crew lead from the crew’s own page."
         beforeSave={(v) => ({ ...v, email: cleanEmail(v.email).toLowerCase() })}
         fields={[{ key: 'full_name', label: 'Name', required: true }, { key: 'email', label: 'Email', required: true }, { key: 'role', label: 'Role', type: 'select', required: true, options: office, default: 'employee' }, { key: 'hourly_cost', label: 'Loaded hourly cost', type: 'money', hint: 'employees, for job costing' }]}
-        columns={[{ key: 'full_name', label: 'Name' }, { key: 'email', label: 'Email' }, { label: 'Role', render: (r) => <>{ROLES[r.role]}{r.crew_id && <span className="muted small"> · {crew[r.crew_id]}</span>}</> }, { label: 'Invited', render: cell.date('created_at') }]} />
-      <p className="small faint">The person creates their account at {window.location.origin} with the invited email address and confirms it; they then join with the role you chose. This version doesn’t send the invitation email for you, so let them know.</p>
+        columns={[{ key: 'full_name', label: 'Name' }, { key: 'email', label: 'Email' }, { label: 'Role', render: (r) => <>{ROLES[r.role]}{r.crew_id && <span className="muted small"> · {crew[r.crew_id]}</span>}</> }, { label: 'Invited', render: cell.date('created_at') },
+          { label: '', render: (r) => <button className="link-btn" onClick={(e) => { e.stopPropagation(); act(toast, () => rpc('invite_resend', { p_id: r.id }), 'Invitation emailed again') }}>Email again</button> }]} />
+      <p className="small faint">Each invitation is emailed to the person. They create their account at {window.location.origin} with the invited email address and confirm it; they then join with the role you chose. If the email didn’t arrive, check Email and text in Settings.</p>
       {edit && <FormModal title={edit.full_name || edit.email} initial={edit} onClose={() => setEdit(null)} onSave={save}
         fields={[{ key: 'full_name', label: 'Name' }, { key: 'phone', label: 'Phone', type: 'tel' }, ...(edit.role === 'crew_lead' ? [] : [{ key: 'role', label: 'Role', type: 'select', required: true, options: office }]),
           { key: 'hourly_cost', label: 'Loaded hourly cost', type: 'money', hint: 'for job costing' }, { key: 'active', label: 'Login is on', type: 'checkbox' }]} />}
@@ -101,6 +102,36 @@ function Lists() {
   )
 }
 
+// Email and text: where messages go out from, a test for each, and the log of what was sent (public.outbox).
+const OUT_STATUS = { queued: ['Waiting', '#B45309'], sending: ['Sending', '#1F6FEB'], sent: ['Sent', '#16803C'], failed: ['Failed', '#B42318'], skipped: ['Not sent', '#5A667B'] }
+function Delivery() {
+  const s = useSession(); const toast = useToast()
+  const { data, loading, error, reload } = useLoad(() => q(db('outbox').select('id, channel, to_addr, subject, status, error, created_at, sent_at').order('created_at', { ascending: false }).limit(40)), [])
+  if (loading || error) return <Loading error={error} />
+  const last = (ch) => data.find((r) => r.channel === ch && r.status !== 'queued' && r.status !== 'sending')
+  const state = (ch) => { const r = last(ch); return !r ? ['Not tried yet', undefined] : r.status === 'sent' ? ['Working', '#16803C'] : r.status === 'skipped' ? ['Not connected', '#B45309'] : ['Last send failed', '#B42318'] }
+  const test = async (ch) => { if (await act(toast, () => rpc('outbox_test', { p_channel: ch }), 'Test queued. It goes out within a minute; reload this page to see the result.')) reload() }
+  return (
+    <div className="stack">
+      <div className="grid2">
+        {[['email', 'Email', `Notifications and invitations. Your test goes to ${s.user.email}.`, 'Email me a test'], ['sms', 'Text messages', 'Sent only to people who turned texts on under their own Notifications.', 'Text me a test']].map(([ch, name, sub, label]) => (
+          <div className="card stack" key={ch}><div className="row between"><h2>{name}</h2><Pill color={state(ch)[1]}>{state(ch)[0]}</Pill></div>
+            <p className="muted" style={{ margin: 0 }}>{sub}</p>
+            {last(ch)?.status !== 'sent' && last(ch)?.error && <p className="small" style={{ margin: 0 }}>{last(ch).error}</p>}
+            <div><button className="btn" onClick={() => test(ch)}>{label}</button></div></div>))}
+      </div>
+      <div className="callout">Messages are sent by the <strong>send-outbox</strong> function in your Supabase project, once a minute. Email uses Resend and texts use Twilio. To connect them, add these under Edge Functions, Secrets in Supabase: <code>RESEND_API_KEY</code> and <code>MAIL_FROM</code> (an address on a domain verified in Resend, such as “CircuitIQ &lt;notify@yourdomain.com&gt;”) for email; <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code> and <code>TWILIO_FROM</code> (your Twilio number or messaging service id) for texts. Until then everything still shows under the bell in the app.</div>
+      <div className="card"><div className="card-head"><h2>Recent messages</h2><button className="link-btn" onClick={reload}>Reload</button></div>
+        {!data.length ? <p className="muted">Nothing has been sent yet.</p> : (
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th></tr></thead>
+            <tbody>{data.map((r) => <tr key={r.id}><td className="nowrap">{new Date(r.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+              <td>{r.channel === 'sms' ? 'Text ' : ''}{r.to_addr}</td><td>{r.subject}</td>
+              <td><Pill color={OUT_STATUS[r.status][1]}>{OUT_STATUS[r.status][0]}</Pill>{r.status !== 'sent' && r.error && <div className="small faint">{r.error}</div>}</td></tr>)}</tbody></table></div>)}
+      </div>
+    </div>
+  )
+}
+
 // Sample data: a builder's worth of houses at every stage, to explore or to train on. Everything it adds is tracked
 // in the database, so removing it leaves the company's own records alone (demo_load / demo_clear, migration 0012).
 function SampleData() {
@@ -132,11 +163,12 @@ export function Settings() {
   return (
     <div className="stack">
       <PageHead title="Settings" />
-      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['delivery', 'Email and text'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
       {tab === 'company' && <SettingsForm fields={COMPANY} />}
       {tab === 'crewpay' && <SettingsForm fields={CREWPAY} note={<div className="callout">These rules apply to new work orders. The agreement and lien waiver wording should come from your attorney; nothing is supplied here. A crew’s signature stores the exact wording they signed.</div>} />}
       {tab === 'people' && <People />}
       {tab === 'lists' && <Lists />}
+      {tab === 'delivery' && <Delivery />}
       {tab === 'sample' && <SampleData />}
     </div>
   )

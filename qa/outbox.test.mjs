@@ -1,0 +1,57 @@
+// The sender's own logic, with the two providers faked: what goes on the wire, and how each answer is read.
+import assert from 'node:assert/strict'
+import { absolute, deliver, emailHtml, smsText } from '../supabase/functions/send-outbox/core.ts'
+
+const row = (o = {}) => ({ id: 'r1', channel: 'email', to_addr: 'lou@crew.test', subject: 'New work order: WO-12 Rough-in, 14 Sage Meadow Ln', body: 'Respond by Dec 8, 9:00 AM.', link: '/crew/work-orders/abc', company: 'Acme Electric', site_url: 'https://app.example.com/', ...o })
+const mail = { RESEND_API_KEY: 're_test', MAIL_FROM: 'Acme <work@acme.test>' }
+const sms = { TWILIO_ACCOUNT_SID: 'AC123', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+12145550100' }
+const fake = (status, text = '{}') => { const calls = []; const f = async (url, init) => { calls.push({ url, ...init }); return { ok: status < 300, status, text: async () => text } }; f.calls = calls; return f }
+let n = 0; const ok = (name) => { n++; console.log('ok - ' + name) }
+
+assert.equal(absolute('https://app.example.com/', '/crew/pay'), 'https://app.example.com/crew/pay')
+assert.equal(absolute('https://app.example.com', 'https://evil.test/x'), ''); assert.equal(absolute('https://app.example.com', '//evil.test'), '')
+assert.equal(absolute('', '/x'), ''); assert.equal(absolute('http://app.example.com', '/x'), ''); assert.equal(absolute('https://app.example.com/path', '/x'), '')
+ok('links are app paths on the https site; anything else is dropped')
+
+let f = fake(200); let r = await deliver(row(), mail, f)
+assert.deepEqual(r, { result: 'sent' }); assert.equal(f.calls[0].url, 'https://api.resend.com/emails')
+assert.equal(f.calls[0].headers.Authorization, 'Bearer re_test'); assert.equal(f.calls[0].headers['Idempotency-Key'], 'outbox-r1')
+let sent = JSON.parse(f.calls[0].body)
+assert.deepEqual([sent.from, sent.to, sent.subject], ['Acme <work@acme.test>', ['lou@crew.test'], 'New work order: WO-12 Rough-in, 14 Sage Meadow Ln'])
+assert.ok(sent.html.includes('href="https://app.example.com/crew/work-orders/abc"') && sent.html.includes('Respond by Dec 8') && sent.text.includes('https://app.example.com/crew/work-orders/abc'))
+ok('an email goes to Resend with the subject, the body, the link and a key that stops double sends')
+
+assert.ok(!emailHtml(row({ subject: '<script>alert(1)</script>', body: 'a & b <b>' })).includes('<script>'))
+assert.ok(emailHtml(row({ body: 'a & b <b>' })).includes('a &amp; b &lt;b&gt;')); assert.ok(!emailHtml(row({ link: 'javascript:alert(1)' })).includes('Open in CircuitIQ'))
+ok('text typed by people is escaped in the email, and a bad link gets no button')
+
+assert.deepEqual((await deliver(row(), {}, fake(200))).result, 'skipped'); assert.deepEqual((await deliver(row(), { RESEND_API_KEY: 'x' }, fake(200))).result, 'skipped')
+assert.equal((await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), {}, fake(200))).result, 'skipped')
+f = fake(200); await deliver(row(), {}, f); assert.equal(f.calls.length, 0)
+ok('with no provider keys nothing is sent and the message is marked skipped, with the reason')
+
+r = await deliver(row(), mail, fake(429, 'slow down')); assert.equal(r.result, 'retry'); assert.match(r.error, /Resend 429: slow down/)
+assert.equal((await deliver(row(), mail, fake(503))).result, 'retry'); assert.equal((await deliver(row(), mail, fake(422, 'bad from'))).result, 'failed')
+assert.equal((await deliver(row(), mail, async () => { throw new Error('socket hang up') })).result, 'retry')
+assert.equal((await deliver(row({ to_addr: 'not-an-address' }), mail, fake(200))).result, 'failed')
+ok('busy or broken provider: try again later; a rejected message or a bad address: failed')
+
+f = fake(201); r = await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), sms, f)
+assert.deepEqual(r, { result: 'sent' }); assert.equal(f.calls[0].url, 'https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json')
+assert.equal(f.calls[0].headers.Authorization, 'Basic ' + btoa('AC123:tok'))
+let form = new URLSearchParams(f.calls[0].body)
+assert.equal(form.get('To'), '+14695550101'); assert.equal(form.get('From'), '+12145550100')
+assert.equal(form.get('Body'), 'Acme Electric: New work order: WO-12 Rough-in, 14 Sage Meadow Ln. Respond by Dec 8, 9:00 AM. https://app.example.com/crew/work-orders/abc')
+ok('a text goes to Twilio from the company number, with who, what and the link')
+
+f = fake(201); await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), { ...sms, TWILIO_FROM: 'MG0123' }, f)
+form = new URLSearchParams(f.calls[0].body); assert.equal(form.get('MessagingServiceSid'), 'MG0123'); assert.equal(form.get('From'), null)
+assert.equal((await deliver(row({ channel: 'sms', to_addr: '4695550101' }), sms, fake(201))).result, 'failed')
+assert.equal((await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), sms, fake(400, '{"code":21610}'))).result, 'failed')
+ok('a messaging service id is used when given; a number not in +1 form or an opted-out number fails')
+
+const long = smsText(row({ body: 'x'.repeat(900) })); assert.ok(long.length <= 300 && long.endsWith('https://app.example.com/crew/work-orders/abc') && long.includes('…'))
+assert.equal(smsText(row({ body: '', link: '' })), 'Acme Electric: New work order: WO-12 Rough-in, 14 Sage Meadow Ln')
+ok('a long message is cut to fit one text and keeps its link')
+assert.equal((await deliver(row({ channel: 'fax' }), mail, fake(200))).result, 'failed')
+console.log(`ALL ${n} SENDER CHECKS PASSED`)
