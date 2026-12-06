@@ -53,6 +53,7 @@ export async function uploadFile(folder, file) {
   return { path, name: file.name, size: file.size }
 }
 export async function openFile(path) {
+  if (/\/sample-[^/]+$/.test(path || '')) throw new Error('This is a sample document. There is no file behind it.')
   const { data, error } = await supabase.storage.from('files').createSignedUrl(path, 300)
   if (error) throw new Error(friendly(error))
   window.open(data.signedUrl, '_blank', 'noopener')

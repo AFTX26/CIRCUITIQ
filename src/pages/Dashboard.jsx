@@ -15,6 +15,9 @@ const Kpi = ({ k, v, s, to, alert }) => {
 export function Dashboard() {
   const s = useSession()
   const { data: d, loading, error } = useLoad(() => rpc('dashboard'), [])
+  const { data: demo } = useLoad(() => rpc('demo_status'), [])
+  const owner = s.profile.role === 'owner'
+  const empty = d && !Object.keys(d.jobs_by_status || {}).length && !(d.leads_by_stage || []).some((x) => x.count > 0)
   if (loading || error) return <Loading error={error} />
   const todo = [
     ['Ready, no work order', d.ready_unassigned, '/board'], ['Waiting for approval', d.awaiting_approval, '/work-orders?status=complete'],
@@ -24,6 +27,8 @@ export function Dashboard() {
   return (
     <div className="stack">
       <PageHead title={`Good to see you, ${(s.profile.full_name || '').split(' ')[0] || 'there'}`} sub={s.company.name} />
+      {demo?.loaded && <div className="callout warn">You’re looking at <strong>sample data</strong>: {demo.jobs} houses and {demo.crews} crews.{owner ? <> Remove it under <Link to="/settings?tab=sample">Settings</Link> before entering real work.</> : ' The owner can remove it under Settings.'}</div>}
+      {owner && demo && !demo.loaded && empty && <div className="callout">Nothing here yet. <Link to="/settings?tab=sample">Load sample data</Link> to see the system with houses, crews and work orders in it, or start with a customer and a lead.</div>}
       {d.backlog != null && (
         <div className="grid3">
           <Kpi k="Backlog" v={money(d.backlog)} s="Contract not yet billed, open jobs" to="/jobs" />

@@ -184,6 +184,51 @@ describe('no account', () => {
 
 // A second house taken through the crew flow by clicking the real screens: the crew lead accepts, works the
 // checklist and marks it complete; the project manager approves; the crew lead confirms the invoice and signs.
+describe('sample data, clicked through', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); expect(b.disabled, `"${label}" is enabled`).toBe(false); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 20000 })
+  it('the owner loads it, every screen fills in, and it comes back out', async () => {
+    let v = await open('sampleowner', '/settings?tab=sample')
+    await v.check(['Load two builders, four crews and eight houses'])
+    click(v.container, 'Load sample data')
+    await shows(v, 'Sample data is loaded:')
+    await v.check(['8 houses and 4 crews', 'Remove sample data']); v.done(); cleanup()
+
+    await see('sampleowner', '/', ['You’re looking at sample data', 'Backlog', 'Receivables', 'Crew pay due', 'Bluebonnet Homes', 'Lone Star Custom Builders'])
+    await see('sampleowner', '/leads', ['Whitfield kitchen remodel and panel upgrade', 'Lot 12 Preston Trails'])
+    await see('sampleowner', '/estimates', ['Lot 40 Sage Meadow', 'Draft', 'Sent', 'Accepted'])
+    await see('sampleowner', '/jobs', ['Lot 14 Sage Meadow', 'Harlan Ranch custom', 'Lot 31 Sage Meadow', '4,590'])
+    await see('sampleowner', '/board', ['Lot 31 Sage Meadow', 'Rough Riders Electric', 'Lone Star Trim'])
+    await see('sampleowner', '/work-orders', ['709 Cedar Ridge Ct', 'Trinity Rough-In', 'Date proposed', 'Approved, invoiced', '$4,222.80'])
+    await see('sampleowner', '/crews', ['Rough Riders Electric', 'Hill Country Electric', '2 missing', 'Compliant', '$2,168'])
+    await see('sampleowner', '/billing', ['Rough-in draw (50%)', 'Lone Star Custom Builders', '$13,699.66', 'Record payment'])
+    v = await open('sampleowner', '/payables')
+    await v.check(['Confirmed, ready to pay', '$3,496.00', 'Signed by Lou Medina', '$1,836.80'])
+    await v.tab('Payment runs', ['Run 1', 'ACH · Sample batch 1001', '$5,873.40'])
+    await v.tab('1099 totals', ['Rough Riders Electric LLC', 'Lone Star Trim Co.', '$2,558.40']); v.done(); cleanup()
+
+    const [job] = await admin("select id, number from jobs where name = 'Lot 14 Sage Meadow' and company_id = (select company_id from profiles where email = 'sampleowner@sample.test')")
+    v = await open('sampleowner', `/jobs/${job.id}`)
+    await v.check([`J-${job.number} Lot 14 Sage Meadow`, 'Rough Riders Electric', 'Lone Star Trim', 'Bluebonnet Homes'])
+    await v.tab('Costs', ['Cost per sq ft', '$2,167.50', '$1,147.50', 'Elliott Electric Supply'])   // 2,550 sq ft x $0.85 rough and x $0.45 trim
+    await v.tab('Permits and inspections', ['Passed', 'City of Celina'])
+    await v.tab('Billing', ['Rough-in draw (50%)', 'Paid']); v.done(); cleanup()
+
+    const [wo] = await admin("select w.id from work_orders w join jobs j on j.id = w.job_id where j.name = 'Lot 7 Cedar Ridge'")
+    await see('sampleowner', `/work-orders/${wo.id}`, ['The crew marked this complete', 'Extra recessed can', 'Buyer added four cans in the game room.', '$1,904.00'])
+    await see('samplepm', '/', ['You’re looking at sample data', 'The owner can remove it under Settings.'])
+
+    v = await open('sampleowner', '/settings?tab=sample')
+    await v.check(['Sample data is loaded:'])
+    click(v.container, 'Remove sample data'); click(await dialog(), 'Remove sample data')
+    await shows(v, 'Load two builders, four crews and eight houses')
+    await v.check(); v.done()
+    const [left] = await admin("select (select count(*) from work_orders where company_id = c.id)::int wo, (select count(*) from jobs where company_id = c.id)::int jobs, (select count(*) from demo_rows where company_id = c.id)::int marks from companies c where name = 'Sample Electric'")
+    expect(left).toEqual({ wo: 0, jobs: 1, marks: 0 })
+  }, 120000)
+})
+
 describe('the crew flow, clicked through', () => {
   const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); expect(b.disabled, `"${label}" is enabled`).toBe(false); fireEvent.click(b) }
   const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })

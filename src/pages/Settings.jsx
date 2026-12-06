@@ -1,9 +1,10 @@
 // Owner-only settings: the company, the rules for crew work orders and pay, people and invitations, and the lists
 // the rest of the system picks from.
 import { useState } from 'react'
-import { db, q, useLoad, act } from '../lib/db'
+import { useSearchParams } from 'react-router-dom'
+import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormFields, FormModal, Loading, PageHead, Tabs, cell, useForm } from '../components/forms'
-import { Icon, Pill, useToast } from '../components/ui'
+import { Icon, Pill, askConfirm, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
 import { CREW_PHASES, PHASES, ROLES } from '../lib/constants'
 import { cleanEmail } from '../lib/format'
@@ -100,16 +101,43 @@ function Lists() {
   )
 }
 
+// Sample data: a builder's worth of houses at every stage, to explore or to train on. Everything it adds is tracked
+// in the database, so removing it leaves the company's own records alone (demo_load / demo_clear, migration 0012).
+function SampleData() {
+  const toast = useToast()
+  const { data, loading, error, reload } = useLoad(() => rpc('demo_status'), [])
+  const [busy, setBusy] = useState(false)
+  if (loading || error) return <Loading error={error} />
+  const run = async (fn, ok) => { setBusy(true); await act(toast, () => rpc(fn), ok); setBusy(false); reload() }
+  const remove = async () => {
+    if (!(await askConfirm({ title: 'Remove the sample data?', message: 'The sample houses, crews, work orders, crew pay and invoices are deleted. Records you entered yourself stay, and so does any sample builder or crew you attached your own work to.', confirmLabel: 'Remove sample data', danger: true }))) return
+    run('demo_clear', 'Sample data removed')
+  }
+  return (
+    <div className="card stack" style={{ maxWidth: 720 }}>
+      <h2>Sample data</h2>
+      {data.loaded
+        ? <><div className="callout warn"><strong>Sample data is loaded:</strong> {data.jobs} houses and {data.crews} crews. Remove it before you start entering real work, so reports and numbering are your own.</div>
+          <div><button className="btn danger" disabled={busy} onClick={remove}>{busy ? 'Working…' : 'Remove sample data'}</button></div></>
+        : <><p className="muted" style={{ margin: 0 }}>Load two builders, four crews and eight houses at every stage, from a proposal out for signature to a finished house that has been paid for. It shows how work orders, crew pay, billing and job costing fit together, and comes out again with one click.</p>
+          <p className="muted small" style={{ margin: 0 }}>The sample crews have no logins and their documents have no files behind them. To try the crew side, invite a crew lead under People.</p>
+          <div><button className="btn primary" disabled={busy} onClick={() => run('demo_load', 'Sample data loaded')}>{busy ? 'Loading…' : 'Load sample data'}</button></div></>}
+    </div>
+  )
+}
+
 export function Settings() {
-  const [tab, setTab] = useState('company')
+  const [sp] = useSearchParams()
+  const [tab, setTab] = useState(sp.get('tab') || 'company')
   return (
     <div className="stack">
       <PageHead title="Settings" />
-      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
       {tab === 'company' && <SettingsForm fields={COMPANY} />}
       {tab === 'crewpay' && <SettingsForm fields={CREWPAY} note={<div className="callout">These rules apply to new work orders. The agreement and lien waiver wording should come from your attorney; nothing is supplied here. A crew’s signature stores the exact wording they signed.</div>} />}
       {tab === 'people' && <People />}
       {tab === 'lists' && <Lists />}
+      {tab === 'sample' && <SampleData />}
     </div>
   )
 }
