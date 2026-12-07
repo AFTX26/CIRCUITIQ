@@ -545,6 +545,12 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     const jobRow = [...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('J-')); fireEvent.click(jobRow)
     await shows(v, 'Profit and loss for the job'); await v.check(['Back to the whole company', 'Open this job’s budget and costs'], ['Net profit', 'By job']); v.done(); cleanup()
     await see('scheduler', '/financials?tab=reports', [], ['Gross profit'])
+    v = await open('owner', '/financials?tab=balance'); await shows(v, 'Liabilities and equity')
+    await v.check(['Assets', '1000 Operating checking', '1200 Accounts receivable', 'invoices not yet collected', 'Crew pay owed', 'Total equity', 'Owed to the company', 'Bills to pay', 'Not due yet', 'Payroll clearing'])
+    const cells = (label) => [...v.container.querySelectorAll('tr')].find((r) => r.firstChild?.textContent.startsWith(label)).lastChild.textContent
+    expect(cells('Total assets')).toBe(cells('Liabilities and equity'))   // it balances on the screen too
+    fireEvent.click([...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('1200 Accounts receivable')))
+    d = await dialog(); await waitFor(() => expect(d.textContent).toContain('Invoice INV-')); expect(d.textContent).toContain('Customer invoice'); v.done(); cleanup()
     await admin("insert into bank_txns (company_id, account_id, txn_date, amount, description, fit_id, status) select $1, id, x.d, x.a, x.t, x.f, 'ignored' from fin_accounts, (values (date '2026-11-03', -120.00, 'HARDWARE', 'R1'), (date '2026-11-20', 2000.00, 'DEPOSIT', 'R2')) x(d, a, t, f) where company_id = $1 and code = '1000'", [co])
     v = await open('owner', '/financials?tab=bank'); await shows(v, 'Reconcile to a statement'); click(v.container, 'Reconcile to a statement')
     d = await dialog(); await waitFor(() => expect(d.textContent).toContain('Set the opening balance'))

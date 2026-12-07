@@ -10,7 +10,7 @@ begin
     perform t.as_user(u_s); perform t.refused('select fin_bills()', 'a scheduler can''t open the books');
     perform t.as_user(u_a);
     j := fin_bills();
-    perform t.ok((j->>'can_write')::boolean and jsonb_array_length(j->'accounts') = 26 and jsonb_array_length(fin_bills()->'accounts') = 26 and jsonb_array_length(j->'bills') = 0
+    perform t.ok((j->>'can_write')::boolean and jsonb_array_length(j->'accounts') = 31 and jsonb_array_length(fin_bills()->'accounts') = 31 and jsonb_array_length(j->'bills') = 0
       and (select count(*) = 2 from jsonb_array_elements(j->'accounts') x where x->>'type' = 'bank'), 'opening the books gives a standard chart of accounts, once');
     select (x->>'id')::uuid into mat from jsonb_array_elements(j->'accounts') x where x->>'sys' = 'materials'; select (x->>'id')::uuid into fuel from jsonb_array_elements(j->'accounts') x where x->>'code' = '6000';
     select (x->>'id')::uuid into chk from jsonb_array_elements(j->'accounts') x where x->>'code' = '1000'; select (x->>'id')::uuid into ap from jsonb_array_elements(j->'accounts') x where x->>'sys' = 'ap';

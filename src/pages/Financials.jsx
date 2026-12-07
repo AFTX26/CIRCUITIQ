@@ -9,7 +9,7 @@ import { Empty, Field, Icon, Modal, Pill, askConfirm, askText, useToast } from '
 import { useSession } from '../lib/session'
 import { fmtDate, money2, todayISO } from '../lib/format'
 import { Bank } from './Bank'
-import { Reports } from './Reports'
+import { BalanceSheet, Reports } from './Reports'
 
 const TYPES = { bank: 'Bank account', credit_card: 'Credit card', asset: 'Other asset', liability: 'Liability', equity: 'Equity', income: 'Income', cogs: 'Job cost', expense: 'Overhead expense' }
 const PH = { other: 'No phase', rough: 'Rough-in', trim: 'Trim', service: 'Service' }
@@ -22,12 +22,13 @@ export function Financials() {
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
   const reload = () => setTick((t) => t + 1), can = data.can_write
-  const cost = data.accounts.filter((a) => a.active && ['cogs', 'expense', 'asset'].includes(a.type) && !a.sys?.match(/^ar$/)), pay = data.accounts.filter((a) => a.active && ['bank', 'credit_card'].includes(a.type))
+  const cost = data.accounts.filter((a) => a.active && ['cogs', 'expense', 'asset'].includes(a.type) && !['ar', 'clearing', 'suspense'].includes(a.sys)), pay = data.accounts.filter((a) => a.active && ['bank', 'credit_card'].includes(a.type))
   return (
     <div className="stack">
       <PageHead title="Financials" sub="The company’s books, on the accrual method: a bill counts as a cost on the date on it, whenever it is paid." />
-      <Tabs tabs={[['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'bills' ? {} : { tab: t })} />
+      <Tabs tabs={[['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'bills' ? {} : { tab: t })} />
       {tab === 'reports' && <Reports />}
+      {tab === 'balance' && <BalanceSheet />}
       {tab === 'bills' && <Bills data={data} can={can} cost={cost} pay={pay} reload={reload} company={s.company.id} />}
       {tab === 'bank' && <Bank />}
       {tab === 'vendors' && <Crud title="Vendors" table="vendors" order="name" asc noun="vendor" canWrite={can} canDelete={false} onChange={reload} empty="Add the supply houses, rental yards and anyone else you get bills from."

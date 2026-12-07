@@ -16,6 +16,7 @@ export function periods(today = todayISO()) {
     quarter: ['This quarter', iso(new Date(y, q * 3, 1)), iso(new Date(y, q * 3 + 3, 0))], year: ['This year', `${y}-01-01`, `${y}-12-31`], last_year: ['Last year', `${y - 1}-01-01`, `${y - 1}-12-31`], all: ['All time', '2000-01-01', '2099-12-31'],
   }
 }
+const GSRC = { bill_paid: 'Bill payment', invoice_paid: 'Customer payment', crew_paid: 'Crew payment', fee_paid: 'Inspection fee payment', opening: 'Opening balance' }
 const SRC = { invoice: 'Customer invoice', crew_invoice: 'Crew invoice', fee: 'Inspection fee', bill: 'Bill or receipt', job_cost: 'Cost entered on the job', time: 'Time clock', bank: 'Bank statement line' }
 const total = (l) => l.reduce((n, a) => n + Number(a.amount), 0)
 const pct = (n, of) => (of ? `${Math.round((n / of) * 1000) / 10}%` : '')
@@ -88,6 +89,85 @@ function Ledger({ account, from, to, job, onClose }) {
           <tbody>{data.map((l) => <tr key={l.source + l.ref + l.label}><td>{fmtDate(l.date)}</td><td>{SRC[l.source]}</td><td>{l.label}</td><td>{l.job_id ? <Link to={`/jobs/${l.job_id}`}>{l.job}</Link> : <span className="muted">Overhead</span>}</td><td className="num">{money2(l.amount)}</td></tr>)}
             <tr className="pl-total"><td colSpan={4}>{data.length} line{data.length === 1 ? '' : 's'}</td><td className="num">{money2(total(data))}</td></tr></tbody>
         </table></div>)}
+    </Modal>
+  )
+}
+
+// The balance sheet (migration 0032): what the company has, what it owes and what is left, as of a date, from the same
+// documents as the profit and loss. It balances by construction; the two accounts the system keeps for loose ends
+// (payments in transit, not yet explained) are shown so nothing hides in them.
+const NOTE = {
+  clearing: 'paid or received in the books, with no statement line matched yet', suspense: 'statement lines waiting or set aside, and job costs typed with no payment behind them',
+  crew_pay: 'approved crew work and inspection fees not yet paid', payroll: 'time-clock hours, less payroll put here from the bank', opening: 'the bank and card balances the books started from', ar: 'invoices not yet collected', ap: 'bills not yet paid',
+}
+const BUCKETS = [['Not due yet', (d) => d <= 0], ['1 to 30 days late', (d) => d > 0 && d <= 30], ['31 to 60', (d) => d > 30 && d <= 60], ['61 to 90', (d) => d > 60 && d <= 90], ['Over 90', (d) => d > 90]]
+
+export function BalanceSheet() {
+  const [sp, setSp] = useSearchParams(); const asof = sp.get('asof') || todayISO()
+  const { data, loading, error } = useLoad(() => rpc('fin_balance', { p_asof: asof }), [asof])
+  const [open, setOpen] = useState(null)
+  if (loading && !data) return <Loading />
+  if (error) return <Loading error={error} />
+  const of = (...ty) => data.accounts.filter((a) => ty.includes(a.type)), bal = (l) => l.reduce((n, a) => n + Number(a.balance), 0)
+  const assets = of('bank', 'asset'), liab = of('credit_card', 'liability'), eq = of('equity')
+  const tA = bal(assets), tL = bal(liab), tE = bal(eq) + Number(data.net_income) + Number(data.prior_earnings)
+  const section = (title, list, extra, sum) => (<>
+    <tr className="pl-head"><th colSpan={2}>{title}</th></tr>
+    {list.map((a) => <tr key={a.id} className="click" onClick={() => setOpen(a)}><td>{a.code} {a.name}{NOTE[a.sys] && <span className="small muted"> · {NOTE[a.sys]}</span>}</td><td className={`num ${Number(a.balance) < 0 ? 'bad' : ''}`}>{money2(a.balance)}</td></tr>)}
+    {extra}
+    <tr className="pl-sum"><td>Total {title.toLowerCase()}</td><td className="num">{money2(sum)}</td></tr>
+  </>)
+  const aging = (title, rows, who, link) => { const t = rows.reduce((n, r) => n + Number(r.open), 0); return (
+    <div className="card stack gap-s"><h2>{title}</h2>
+      {!rows.length ? <p className="muted" style={{ margin: 0 }}>Nothing open on this date.</p> : <>
+        <div className="grid5">{BUCKETS.map(([label, fn]) => { const s = rows.filter((r) => fn(r.days)).reduce((n, r) => n + Number(r.open), 0); return <div key={label} className={`kpi ${s && label !== 'Not due yet' ? 'alert' : ''}`}><div className="k">{label}</div><div className="v sm">{money2(s)}</div></div> })}</div>
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th>{who}</th><th>Number</th><th>Dated</th><th>Due</th><th className="num">Days late</th><th className="num">Open</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><td>{link(r)}</td><td>{r.number}</td><td>{fmtDate(r.date)}</td><td>{r.due ? fmtDate(r.due) : ''}</td><td className={`num ${r.days > 0 ? 'bad' : ''}`}>{r.days > 0 ? r.days : ''}</td><td className="num">{money2(r.open)}</td></tr>)}
+            <tr className="pl-total"><td colSpan={5}>{rows.length} open</td><td className="num">{money2(t)}</td></tr></tbody>
+        </table></div></>}
+    </div>) }
+  return (
+    <>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <label className="small muted" htmlFor="asof">As of</label><input id="asof" className="input" style={{ width: 170 }} type="date" value={asof} max="2099-12-31" onChange={(e) => e.target.value && setSp({ tab: 'balance', ...(e.target.value === todayISO() ? {} : { asof: e.target.value }) })} />
+        <span className="small muted">What the company has, what it owes, and what is left, at the end of {fmtDate(asof)}</span>
+      </div>
+      <div className="grid4">
+        <div className="kpi"><div className="k">In the bank</div><div className="v">{money2(bal(of('bank')))}</div><div className="s">by the imported statements</div></div>
+        <div className="kpi"><div className="k">Owed to the company</div><div className="v">{money2(data.receivable.reduce((n, r) => n + Number(r.open), 0))}</div><div className="s">{data.receivable.length} invoice{data.receivable.length === 1 ? '' : 's'}</div></div>
+        <div className="kpi"><div className="k">Owed by the company</div><div className="v">{money2(tL)}</div><div className="s">bills, crews, cards and loans</div></div>
+        <div className={`kpi ${tE < 0 ? 'alert' : ''}`}><div className="k">Equity</div><div className="v">{money2(tE)}</div><div className="s">assets less what is owed</div></div>
+      </div>
+      <div className="tbl-wrap"><table className="tbl pl">
+        <thead><tr><th>Balance sheet</th><th className="num">{fmtDate(asof)}</th></tr></thead>
+        <tbody>
+          {section('Assets', assets, null, tA)}
+          {section('Liabilities', liab, null, tL)}
+          {section('Equity', eq, <>
+            <tr><td>Profit from earlier years</td><td className={`num ${Number(data.prior_earnings) < 0 ? 'bad' : ''}`}>{money2(data.prior_earnings)}</td></tr>
+            <tr><td>Profit in {data.year}, to this date</td><td className={`num ${Number(data.net_income) < 0 ? 'bad' : ''}`}>{money2(data.net_income)}</td></tr></>, tE)}
+          <tr className="pl-total"><td>Liabilities and equity</td><td className="num">{money2(tL + tE)}</td></tr>
+        </tbody>
+      </table></div>
+      {aging('Owed to the company', data.receivable.map((r) => ({ ...r, number: `INV-${r.number}` })), 'Customer and job', (r) => <Link to={`/jobs/${r.job_id}`}><strong>{r.customer}</strong> · {r.job}</Link>)}
+      {aging('Bills to pay', data.payable, 'Vendor', (r) => <strong>{r.vendor}</strong>)}
+      <p className="small faint" style={{ margin: 0 }}>Bank and card balances come from imported statement lines, starting at the opening balance set when reconciling; an account with no opening balance starts at zero. Payroll isn’t run here: when payroll leaves the bank, put that statement line to Payroll clearing, because the hours are already a job cost. Equipment, loans and owner money appear once their bills or statement lines are put to those accounts.</p>
+      {open && <GlModal account={open} asof={asof} onClose={() => setOpen(null)} />}
+    </>
+  )
+}
+
+function GlModal({ account, asof, onClose }) {
+  const { data, loading, error } = useLoad(() => rpc('fin_gl', { p_asof: asof, p_account: account.id }), [account.id])
+  return (
+    <Modal title={`${account.code} ${account.name}`} onClose={onClose} wide footer={<button className="btn" onClick={onClose}>Close</button>}>
+      {loading || error ? <Loading error={error} /> : !data.lines.length ? <p className="muted">Nothing has been posted to this account.</p> : (<>
+        <p className="small muted" style={{ marginTop: 0 }}>Balance {money2(account.balance)} at the end of {fmtDate(asof)}.{data.count > data.lines.length ? ` The latest ${data.lines.length} of ${data.count} lines are shown.` : ''} An amount adds to the balance; a minus takes away from it.</p>
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th>Date</th><th>From</th><th>What</th><th className="num">Amount</th></tr></thead>
+          <tbody>{data.lines.map((l, i) => <tr key={i}><td>{fmtDate(l.date)}</td><td>{GSRC[l.source] || SRC[l.source]}</td><td>{l.label}</td><td className={`num ${Number(l.amount) < 0 ? 'bad' : ''}`}>{money2(l.amount)}</td></tr>)}</tbody>
+        </table></div></>)}
     </Modal>
   )
 }

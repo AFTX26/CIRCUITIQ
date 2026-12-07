@@ -449,3 +449,5 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .tbl.pl tr.pl-head th { background: var(--sunken); text-transform: uppercase; font-size: 12px; letter-spacing: .04em; color: var(--muted); }
 .tbl tr.pl-sum td { font-weight: 600; border-top: 1px solid var(--line); }
 .tbl tr.pl-total td { font-weight: 700; border-top: 2px solid var(--ink); font-size: 15px; }
+.grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; } .kpi .v.sm { font-size: 20px; }
+@media (max-width: 980px) { .grid5 { grid-template-columns: 1fr 1fr 1fr; } } @media (max-width: 600px) { .grid5 { grid-template-columns: 1fr 1fr; gap: 10px; } }
