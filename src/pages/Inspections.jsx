@@ -5,6 +5,7 @@ import { db, q, rpc, useLoad, act, uploadFile } from '../lib/db'
 import { preparePhoto } from '../lib/photo'
 import { FormModal } from '../components/forms'
 import { Icon, Modal, Pill, askConfirm, useToast } from '../components/ui'
+import { MaterialSheet } from './Materials'
 import { useSession } from '../lib/session'
 import { fmtDate, money2 } from '../lib/format'
 
@@ -88,7 +89,7 @@ export function MyInspections() {
           <div><strong>{KIND[i.kind]}: {i.job}</strong><div className="small muted">{when(i.scheduled_for)}{i.address ? ` · ${[i.address, i.city].filter(Boolean).join(', ')}` : ''}{i.work_order ? ` · ${i.work_order}` : ''}{Number(i.fee) > 0 ? ` · pays ${money2(i.fee)}` : ''}</div></div>
           <button className="btn primary" onClick={() => { setDoing(i); setShots([]); setNote(''); setRooms([]); setRoom(''); rpc('room_status', { p_job: i.job_id }).then((r) => { const names = (r || []).map((k) => k.name); setRooms(names); setRoom(names[0] || '') }).catch(() => {}) }}>Walk it and sign off</button>
         </div>))}
-      {doing && <Modal title={`${KIND[doing.kind]}: ${doing.job}`} onClose={() => setDoing(null)}
+      {doing && <Modal wide={doing.kind === 'pre'} title={`${KIND[doing.kind]}: ${doing.job}`} onClose={() => setDoing(null)}
         footer={<><button className="btn" onClick={() => setDoing(null)}>Not yet</button><button className="btn good" disabled={busy || !shots.length} onClick={sign}>{busy ? 'Working…' : 'Sign off'}</button></>}>
         <div className="stack">
           <p className="muted small" style={{ margin: 0 }}>{doing.kind === 'post' ? 'Walk the finished work. Take photos as you go; they are the record that you walked it. Signing off releases this work to be paid.' : 'Walk the job with the plan before work starts and take photos as you go.'}</p>
@@ -96,6 +97,7 @@ export function MyInspections() {
             <select className="input" value={room} onChange={(e) => setRoom(e.target.value)}>{rooms.map((n) => <option key={n} value={n}>{n}{shots.some((x) => x.room === n) ? ' ✓' : ''}</option>)}<option value="">General, not one room</option></select></label>}
           <div className="pgrid">{shots.map((ph, k) => <figure key={k} style={{ margin: 0 }}><img src={ph.thumb} alt={ph.room || 'Inspection'} />{ph.room && <figcaption className="small muted">{ph.room}</figcaption>}</figure>)}
             <label className="btn addshot">{Icon.camera}{busy ? 'Saving…' : 'Take photo'}<input type="file" accept="image/*" capture="environment" hidden onChange={take} disabled={busy} /></label></div>
+          {doing.kind === 'pre' && <><p className="small" style={{ margin: 0 }}><strong>The material order sheet is yours to finish.</strong> Count it from the plan, add what the symbols don’t cover, and mark the part for this work complete before you sign off.</p><MaterialSheet jobId={doing.job_id} /></>}
           <label className="field"><span>Notes</span><textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything not complete, or that the office should know" /></label>
         </div>
       </Modal>}

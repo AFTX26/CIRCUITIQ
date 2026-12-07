@@ -6,6 +6,7 @@ import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../../lib/db'
 import { FormModal, History, Loading, Status } from '../../components/forms'
 import { BackLink, Field, Icon, Modal, askConfirm, useToast } from '../../components/ui'
 import { payDate } from './CrewPortal'
+import { MaterialSheet } from '../Materials'
 import { useSession } from '../../lib/session'
 import { preparePhoto } from '../../lib/photo'
 import { WO_PHASES, WO_STATUS } from '../../lib/constants'
@@ -99,6 +100,7 @@ export function CrewWorkOrder() {
         {['accepted', 'scheduled', 'rework', 'complete'].includes(st) && <div><button className="btn small" onClick={() => setDlg('extra')}>{Icon.plus}Request an extra</button></div>}
       </div>
 
+      {w.phase !== 'other' && !['sent', 'declined', 'expired'].includes(st) && <MaterialSheet jobId={w.job_id} only={w.phase} compact />}
       {(working || st === 'complete') && <div className="card">
         <h2>Checklist</h2>
         {!w.checklist.length ? <p className="muted">No checklist on this work order.</p> : <div className="checklist">{w.checklist.map((c, i) => <label key={i}><input type="checkbox" checked={Boolean(checks[i])} disabled={!working} onChange={(e) => tickItem(i, e.target.checked)} />{c.item}</label>)}</div>}

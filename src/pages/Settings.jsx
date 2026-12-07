@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormFields, FormModal, Loading, PageHead, Tabs, cell, useForm } from '../components/forms'
 import { Icon, Pill, askConfirm, useToast } from '../components/ui'
+import { MaterialMap } from './Materials'
 import { useSession } from '../lib/session'
 import { Glyph } from './Walkthrough'
 import { CREW_PHASES, PHASES, ROLES } from '../lib/constants'
@@ -107,6 +108,7 @@ function Lists() {
         fields={[{ key: 'name', label: 'Item', required: true, span2: true, placeholder: 'Add duplex receptacle' }, { key: 'category', label: 'Group', default: 'Other' }, { key: 'symbol', label: 'Plan symbol', default: 'circle:', hint: 'shape:letters, e.g. circle:R, square:S3, diamond:C, tri:TV' },
           { key: 'price', label: 'Price to the customer, each', type: 'money', required: true }, { key: 'position', label: 'Order in the list', type: 'number', default: 100 }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ label: '', render: (r) => <Glyph symbol={r.symbol} size={24} /> }, { key: 'name', label: 'Item' }, { key: 'category', label: 'Group' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
+      {which === 'walk' && <MaterialMap />}
       {which === 'assemblies' && <Crud title="Assemblies" table="assemblies" order="name" asc noun="assembly" empty="An assembly is one installed thing priced as a unit: its material cost and the labor hours to install it. Estimates are built from these."
         fields={[{ key: 'name', label: 'Assembly', required: true, span2: true }, { key: 'category', label: 'Category' }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'unit', label: 'Unit', default: 'ea' },
           { key: 'material_cost', label: 'Material cost each', type: 'money' }, { key: 'labor_hours', label: 'Labor hours each', type: 'number' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: codeOpts }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}

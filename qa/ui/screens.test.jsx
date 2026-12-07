@@ -440,6 +440,25 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     click(d, 'Schedule'); await shows(v, 'Pre-work inspection · Lee Lead'); await v.check(['Inspection fee $150.00'], ['Schedule the pre-work walk']); v.done()
     await admin("delete from work_inspections where kind = 'pre'"); await admin('update work_orders set status = $2 where id = $1', [ID.wo2, w.status])
   })
+  it('material order sheet: counted from the plan, split rough-in and trim-out, finished by the pre-work walker', async () => {
+    await admin("delete from walk_marks where job_id = $1 and kind = 'device'", [ID.job])
+    let v = await open('owner', `/jobs/${ID.job}?tab=materials`); await shows(v, 'Material order sheet'); await v.check(['Rough-in materials', 'Trim-out materials', 'Not started', 'Whoever is assigned the pre-work walk is responsible', 'No symbols are on the plan yet'])
+    await admin("insert into walk_marks (company_id, job_id, page, x, y, kind, item_id, symbol, qty, created_name) select j.company_id, j.id, 1, 0.2, 0.2, 'device', (select id from walk_items i where i.company_id = j.company_id and i.name = 'Add recessed can'), 'diamond:C', 6, 'T' from jobs j where j.id = $1", [ID.job])
+    click(v.container, 'Count from the plan'); await shows(v, 'Box or housing: recessed can'); await v.check(['Fixture or trim: recessed can', 'In progress'])
+    expect(v.container.querySelector('input[aria-label="Quantity of Box or housing: recessed can"]').value).toBe('6')
+    const part = [...v.container.querySelectorAll('.matpart')].find((x) => x.textContent.startsWith('Trim-out')); const [m, qy] = part.querySelectorAll('form input')
+    fireEvent.change(m, { target: { value: 'LED bulbs' } }); fireEvent.change(qy, { target: { value: '12' } }); click(part, 'Add'); await shows(v, 'LED bulbs'); await v.check(['added by Olive Owner']); v.done(); cleanup()
+    // the pre-work walker (the other crew's lead) finishes the rough-in part from the walk itself
+    await admin("insert into work_inspections (company_id, job_id, work_order_id, kind, assigned_to, scheduled_for, fee) select w.company_id, w.job_id, w.id, 'pre', (select id from profiles where email = 'lead2@crew.test'), now(), 150 from work_orders w where w.id = $1", [ID.wo])
+    v = await open('lead2', '/crew'); await shows(v, 'Pre-work inspection: Lot 14 Sage Meadow'); click(v.container, 'Walk it and sign off'); const d = await dialog()
+    await waitFor(() => expect(d.textContent).toContain('Box or housing: recessed can')); expect(d.textContent).toContain('The material order sheet is yours to finish'); expect(d.textContent).toContain('Lee Lead does the pre-work walk')
+    const rough = [...d.querySelectorAll('.matpart')].find((x) => x.textContent.startsWith('Rough-in')); click(rough, 'Mark complete'); const c = await dialog(); click(c, 'Mark complete')
+    await waitFor(() => expect(rough.isConnected ? d.textContent : '').toContain('Completed by Lee Lead')); v.done(); cleanup()
+    // the crew doing the rough-in sees its list, read-only
+    v = await open('lead1', `/crew/work-orders/${ID.wo}`); await shows(v, 'Materials: Rough-in'); await v.check(['Box or housing: recessed can', 'Complete'], ['LED bulbs', 'Mark complete', 'Count from the plan']); v.done(); cleanup()
+    await see('owner', '/settings?tab=lists', [])
+    await admin('delete from work_inspections where kind = $1', ['pre']); await admin('delete from material_lines'); await admin('delete from material_sheets'); await admin("delete from walk_marks where job_id = $1 and kind = 'device' and created_name = 'T'", [ID.job])
+  })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
     click(v.container, 'Add an individual'); const d = await dialog()
