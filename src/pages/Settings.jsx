@@ -188,6 +188,13 @@ export function Settings() {
       <PageHead title="Settings" />
       <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['delivery', 'Email and text'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
       {tab === 'company' && <SettingsForm fields={COMPANY} />}
+      {tab === 'crewpay' && <Crud title="Crew pay by house size" table="crew_rate_tiers" order="effective_on" noun="bracket" addLabel="Add a bracket"
+        empty="No brackets. Each crew then needs its own rate under Crews, Rates."
+        fields={[{ key: 'phase', label: 'Phase', type: 'select', required: true, options: CREW_PHASES, default: 'rough' }, { key: 'over_sqft', label: 'For houses over (sq ft under roof)', type: 'number', required: true, default: 0, hint: '0 = from the first square foot' },
+          { key: 'rate_per_sqft', label: 'Rate per sq ft', type: 'number', required: true }, { key: 'effective_on', label: 'Takes effect', type: 'date', required: true, hint: 'To change rates, add a full new set with a new date. Work orders already issued keep their rate.' }]}
+        columns={[{ label: 'Phase', render: (r) => CREW_PHASES[r.phase] }, { label: 'House size', render: (r) => (Number(r.over_sqft) === 0 ? 'From 0 sq ft' : `Over ${Number(r.over_sqft).toLocaleString()} sq ft`) }, { label: 'Rate', num: true, render: (r) => `$${Number(r.rate_per_sqft).toFixed(2)} / sq ft` }, { label: 'Takes effect', render: cell.date('effective_on') }]}>
+      </Crud>}
+      {tab === 'crewpay' && <div className="callout">The bracket a house falls in sets the rate for the whole house: 3,000 sq ft of rough-in at $0.95 pays $2,850. A crew with its own rate under Crews, Rates is paid that instead. The newest set of brackets in effect on the day a work order is priced is the one used.</div>}
       {tab === 'crewpay' && <SettingsForm fields={CREWPAY} note={<div className="callout">These rules apply to new work orders. The agreement and lien waiver wording should come from your attorney; nothing is supplied here. A crew’s signature stores the exact wording they signed.</div>} />}
       {tab === 'people' && <People />}
       {tab === 'lists' && <Lists />}

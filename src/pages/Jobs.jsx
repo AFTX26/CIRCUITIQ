@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { db, q, useLoad } from '../lib/db'
 import { Filters, FormModal, Loading, PageHead, Pick, Status, matches } from '../components/forms'
 import { Empty, Icon } from '../components/ui'
@@ -30,11 +30,12 @@ export function Jobs() {
   if (loading || error) return <Loading error={error} />
   const rows = data.jobs.filter((j) => (show === 'all' ? true : show === 'open' ? !['closed', 'canceled'].includes(j.status) : j.status === show)
     && (!cust || j.customer_id === cust) && (!sub || j.subdivision === sub) && matches(text, j.name, j.address, j.city, j.lot, j.plan_name, j.customer_name, `J-${j.number}`))
+  const groups = Object.values(rows.reduce((o, j) => { (o[j.customer_id || ''] ||= { id: j.customer_id, name: j.customer_name || 'No customer', jobs: [] }).jobs.push(j); return o }, {})).sort((a, b) => (!a.id) - (!b.id) || a.name.localeCompare(b.name))
   const subs = [...new Set(data.jobs.map((j) => j.subdivision).filter(Boolean))].sort()
   const create = async (v) => { const [j] = await q(db('jobs').insert(v).select('id')); nav(`/jobs/${j.id}`) }
   return (
     <div className="stack">
-      <PageHead title="Jobs" sub="Every house and project.">
+      <PageHead title="Jobs" sub="Every house and project, by customer.">
         {s.is('owner', 'pm') && <button className="btn primary" onClick={() => setAdd(true)}>{Icon.plus}New job</button>}
       </PageHead>
       <Filters search={text} onSearch={setText} placeholder="Search jobs, addresses, lots" count={`${rows.length} of ${data.jobs.length}`}>
@@ -43,14 +44,18 @@ export function Jobs() {
         {subs.length > 0 && <Pick label="Subdivision" value={sub} onChange={setSub} all="All subdivisions" options={subs.map((x) => [x, x])} />}
       </Filters>
       {!data.jobs.length ? <Empty title="No jobs yet">A job is created when a customer accepts a proposal, or add one here.</Empty> : !rows.length ? <Empty title="No jobs match">Change the search or the filters above.</Empty> : (
-        <div className="tbl-wrap"><table className="tbl">
-          <thead><tr><th>Job</th><th>Customer</th><th>Address</th><th>Plan</th><th className="num">Sq ft under roof</th><th>Status</th></tr></thead>
-          <tbody>{rows.map((j) => (
-            <tr key={j.id} className="click" onClick={() => nav(`/jobs/${j.id}`)}>
-              <td><strong>J-{j.number}</strong> {j.name}</td><td>{j.customer_name}</td><td>{[j.address, j.city].filter(Boolean).join(', ')}{j.lot && <span className="muted small"> · Lot {j.lot}</span>}</td><td>{j.plan_name}</td>
-              <td className="num">{Number(j.sqft_under_roof).toLocaleString()}</td><td><Status map={JOB_STATUS} value={j.status} /></td>
-            </tr>))}</tbody>
-        </table></div>
+        <div className="stack">{groups.map((g) => (
+          <div className="card cgroup" key={g.id || 'none'}>
+            <div className="card-head"><h2>{g.id ? <Link to={`/customers/${g.id}`}>{g.name}</Link> : g.name}</h2><span className="small muted">{g.jobs.length} job{g.jobs.length === 1 ? '' : 's'} · {g.jobs.reduce((n, j) => n + Number(j.sqft_under_roof), 0).toLocaleString()} sq ft</span></div>
+            <div className="tbl-wrap"><table className="tbl">
+              <thead><tr><th>Job</th><th>Address</th><th>Plan</th><th className="num">Sq ft under roof</th><th>Status</th></tr></thead>
+              <tbody>{g.jobs.map((j) => (
+                <tr key={j.id} className="click" onClick={() => nav(`/jobs/${j.id}`)}>
+                  <td><strong>J-{j.number}</strong> {j.name}</td><td>{[j.address, j.city].filter(Boolean).join(', ')}{j.lot && <span className="muted small"> · Lot {j.lot}</span>}</td><td>{j.plan_name}</td>
+                  <td className="num">{Number(j.sqft_under_roof).toLocaleString()}</td><td><Status map={JOB_STATUS} value={j.status} /></td>
+                </tr>))}</tbody>
+            </table></div>
+          </div>))}</div>
       )}
       {add && <FormModal title="New job" saveLabel="Create job" wide onClose={() => setAdd(false)} onSave={create} initial={cust ? { customer_id: cust } : undefined} fields={[...jobFields(data.customers, data.people), ...sqftFields]} />}
     </div>

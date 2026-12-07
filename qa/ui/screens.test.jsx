@@ -18,7 +18,7 @@ beforeAll(async () => {
   ID.job = await one('select id from jobs order by created_at limit 1')
   ID.wo = await one("select id from work_orders where phase = 'rough'"); ID.wo2 = await one("select id from work_orders where phase = 'trim'")
   ID.crew1 = await one("select id from crews where name = 'Rough Riders'"); ID.est = await one("select id from estimates where status = 'accepted'")
-  ID.pa = await one('select id from pay_apps order by number limit 1'); ID.token = (await admin("select token from sign_links where kind = 'proposal'"))[0].token
+  ID.pa = await one('select id from pay_apps order by number limit 1'); ID.token = (await admin("select token from sign_links where kind = 'proposal' order by created_at limit 1"))[0].token
   if (!ID.job || !ID.wo || !U.owner) throw new Error('Run qa/run.sh first: the test database has no scenario in it.')
 })
 afterEach(cleanup)
@@ -395,6 +395,8 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await v.check(['This job has a signed estimate', 'This job’s contract', 'Accepted'], ['Start the estimate']); v.done(); cleanup()
     v = await open('sched', `/jobs/${ID.job}?tab=schedule`)
     await v.check(['Schedule', 'WO-1 · Rough Riders', 'WO-2 · Trim Team', 'Inspections', 'In-house crew days'], ['Estimate', 'Contracts', '$']); expect(v.container.querySelectorAll('.tl-lane em').length).toBeGreaterThan(0); v.done(); cleanup()
+    await see('owner', '/settings?tab=crewpay', ['Crew pay by house size', 'From 0 sq ft', 'Over 2,500 sq ft', 'Over 5,000 sq ft', '$1.05 / sq ft', '$0.75 / sq ft', 'pays $2,850'])
+    await see('owner', '/jobs', ['by customer', 'Bluebonnet Homes', 'J-1', 'Lot 14 Sage Meadow'])
     v = await open('owner', '/settings?tab=lists')
     await v.check(['Adders']); click(v.container, 'Contract templates'); await shows(v, 'Standard agreement'); await v.check(['{{customer}}', 'In use']); v.done()
   })
