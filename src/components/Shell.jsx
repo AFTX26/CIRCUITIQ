@@ -1,5 +1,6 @@
 // The frame around every signed-in screen: the office rail and top bar, or the phone-first portal for crews and
 // field employees. Notifications and the account menu live here.
+import { MyInspections } from '../pages/Inspections'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, Wordmark } from './ui'
@@ -135,7 +136,7 @@ export function OfficeShell({ children }) {
           <div className="grow" />
           <Bell /><Account />
         </header>
-        <main className="page">{children}</main>
+        <main className="page"><MyInspections />{children}</main>
       </div>
       <nav className="tabbar office-tabs" aria-label="Quick">
         <div>{quick.map((n) => <NavLink key={n[0]} to={n[0]} end={n[0] === '/'}>{n[2]}{short[n[0]] || n[1]}</NavLink>)}
@@ -153,7 +154,7 @@ export function PortalShell({ tabs, children }) {
         <Link to={tabs[0][0]} style={{ color: '#fff' }}><strong>{s.company?.name}</strong></Link>
         <div className="row" style={{ gap: 2 }}><Bell /><Account /></div>
       </header>
-      <main className="portal-body">{children}</main>
+      <main className="portal-body"><MyInspections />{children}</main>
       <nav className="tabbar" aria-label="Main"><div>{tabs.map(([to, label, icon]) => <NavLink key={to} to={to} end>{icon}{label}</NavLink>)}</div></nav>
     </div>
   )

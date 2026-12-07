@@ -8,6 +8,7 @@ import { BackLink, Icon, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
 import { CREW_INV_STATUS, CREW_PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, money2 } from '../lib/format'
+import { WoInspection } from './Inspections'
 
 export function PayBreakdown({ w, adders, backcharges }) {
   return (
@@ -76,6 +77,7 @@ export function WorkOrderDetail() {
       {st === 'date_proposed' && <div className="callout warn">The crew can’t make the target date and offers to start <strong>{fmtDate(w.proposed_start)}</strong>.{w.response_note && ` “${w.response_note}”`}</div>}
       {st === 'declined' && <div className="callout bad">The crew declined.{w.response_note && ` “${w.response_note}”`} Reassign it to another crew, or send it again.</div>}
       {st === 'rework' && <div className="callout warn">Sent back for rework: {w.rework_reason}</div>}
+      {['complete', 'invoiced', 'paid'].includes(st) && <WoInspection w={w} />}
       {st === 'complete' && <div className="callout good">The crew marked this complete on {fmtDateTime(w.completed_at)}.{w.completed_note && ` “${w.completed_note}”`}</div>}
       {requested.length > 0 && canApprove && <div className="callout warn"><strong>Extras the crew requested:</strong>{requested.map((a) => <div className="row between" key={a.id} style={{ marginTop: 6 }}><span>{a.name} × {Number(a.qty)} = {money2(a.amount)}{a.note && <span className="muted"> · {a.note}</span>}</span>
         <span><button className="btn small good" onClick={() => go('wo_adder_decide', { p_adder_row: a.id, p_approve: true }, 'Extra approved')}>Approve</button> <button className="btn small" onClick={() => go('wo_adder_decide', { p_adder_row: a.id, p_approve: false }, 'Extra not approved')}>Don’t approve</button></span></div>)}</div>}
