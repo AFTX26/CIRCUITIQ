@@ -113,7 +113,7 @@ export function CrewWorkOrder() {
         {!allDone && <p className="small muted" style={{ margin: 0 }}>Tick every checklist item first.</p>}
       </div>}
       {['scheduled', 'complete', 'rework', 'invoiced', 'paid'].includes(st) && <div className="card stack"><h2>Photos and the plan</h2>
-        <p className="muted small" style={{ margin: 0 }}>Take a photo when you arrive and another when you finish for the day. Extras the customer asks for and anything that needs correcting go on the plan. Approved change orders are closed out there too, with a photo of each item finished.</p>
+        <p className="muted small" style={{ margin: 0 }}>Take a photo when you arrive and another when you finish for the day. Extras the customer asks for and anything that needs correcting go on the plan. Approved change orders are closed out there too, with a photo of each item finished. If the rooms are marked on the plan, tap each room and take its photos; the work order can’t be marked complete until every room has a completion photo.</p>
         <div className="row"><DayPhoto w={w} tag="arrival" label="Arrival photo" /><DayPhoto w={w} tag="progress" label="End-of-day photo" /></div>
         <Link className="btn" to={`/crew/work-orders/${id}/walk`}>Open the plan, walkthrough and change orders</Link></div>}
       <div className="card"><h2 style={{ marginBottom: 10 }}>History</h2><History entity="work_order" id={id} reloadKey={tick} /></div>

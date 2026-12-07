@@ -48,7 +48,7 @@ async function pdfjs() {
 }
 
 // One plan sheet (a PDF page or an image) with the marks on top. Tap the sheet to place; drag a mark to move it.
-function Sheet({ plan, page, setPages, zoom, setZoom, marks, nums, fin, shapes = [], draft, onSize, onTap, onOpen, onMove }) {
+function Sheet({ plan, page, setPages, zoom, setZoom, marks, nums, fin, shapes = [], rooms = [], onRoom, draft, onSize, onTap, onOpen, onMove }) {
   const wrap = useRef(null), canvas = useRef(null), stage = useRef(null), pts = useRef(new Map()), pinch = useRef(null), drag = useRef(null)
   const [src, setSrc] = useState(null), [err, setErr] = useState(''), [ratio, setRatio] = useState(0.7), [fit, setFit] = useState(0), [moving, setMoving] = useState(null), [doc, setDoc] = useState(null), [drawing, setDrawing] = useState(false)
   const isPdf = /\.pdf$/i.test(plan.name) || /\.pdf$/i.test(plan.path)
@@ -101,6 +101,7 @@ function Sheet({ plan, page, setPages, zoom, setZoom, marks, nums, fin, shapes =
             {shapes.map((sh) => (sh.kind === 'area' ? <polygon key={sh.id} points={sh.points.map((q) => q.join(',')).join(' ')} style={{ fill: AREAS[sh.tag]?.[1], stroke: AREAS[sh.tag]?.[1] }} /> : <polyline key={sh.id} points={sh.points.map((q) => q.join(',')).join(' ')} className="run" />))}
             {draft?.length > 0 && <polyline points={draft.map((q) => q.join(',')).join(' ')} className="draft" />}
           </svg>
+          {rooms.map((r) => <button key={r.id} type="button" className={`roompin ${r.done ? 'done' : ''}`} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%` }} onClick={(e) => { e.stopPropagation(); onRoom(r.id) }}>{r.done ? '✓ ' : ''}{r.name}</button>)}
           {draft?.map((q, i) => <span key={i} className="vtx" style={{ left: `${q[0] * 100}%`, top: `${q[1] * 100}%` }} />)}
           {marks.map((m) => { const pos = moving?.id === m.id ? moving : m; return (
             <button key={m.id} type="button" className={`mark k-${m.kind} ${m.status === 'resolved' ? 'done' : ''}`} style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }} title={m.label || KINDS[m.kind][0]}
@@ -198,14 +199,38 @@ export function DoneForm({ co, line, folder, office, onClose, onSaved }) {
   )
 }
 
+// One room's photos: before work today, end of day, and completion. Each tap of a button is one photo, saved at once.
+const WHEN = { arrival: 'Before work today', progress: 'End of day', complete: 'Work complete' }
+function RoomPhotos({ room, folder, workOrderId, lead, onClose, onSaved }) {
+  const toast = useToast(); const [busy, setBusy] = useState('')
+  const take = (tag) => async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
+    setBusy(tag)
+    if (await act(toast, async () => { const p = await preparePhoto(f); if (!p.thumb) throw new Error('That photo couldn’t be read. Take it again with the camera.'); const up = await uploadFile(folder, p.file)
+      await rpc('room_photo', { p_room: room.id, p_tag: tag, p_work_order: workOrderId || null, p_path: up.path, p_thumb: p.thumb }) }, `${room.name}: photo saved`)) onSaved()
+    setBusy('')
+  }
+  const remove = async () => { if (await askConfirm({ title: `Remove ${room.name}?`, message: 'Its photos go with it.', confirmLabel: 'Remove', danger: true }) && await act(toast, () => rpc('walk_delete', { p_id: room.id }))) { onSaved(); onClose() } }
+  return (
+    <Modal title={room.name} onClose={onClose} footer={<>{room.mine && !room.photos.length && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={remove}>{Icon.trash}Remove room</button>}<button className="btn primary" onClick={onClose}>Done</button></>}>
+      {lead ? <p className="muted small">Photos are taken once this lead is a job.</p> : <div className="stack">{Object.entries(WHEN).map(([tag, name]) => { const got = room.photos.filter((ph) => ph.tag === tag && (tag === 'complete' || ph.today)); return (
+        <div key={tag} className="roomrow">
+          <div className="row between"><b>{name}</b>{got.length > 0 && <Pill color={GREEN}>{got.length} taken</Pill>}</div>
+          <div className="pgrid">{got.map((ph) => <span key={ph.id}><img src={ph.thumb} alt={`${room.name}, ${name}`} /><span className="small faint">{ph.by}</span></span>)}
+            <label className="btn addshot">{Icon.camera}{busy === tag ? 'Saving…' : 'Take photo'}<input type="file" accept="image/*" capture="environment" hidden onChange={take(tag)} disabled={!!busy} /></label></div>
+        </div>) })}</div>}
+    </Modal>
+  )
+}
+
 // jobId, or leadId for a lead's plans: the database takes either id, and the marks move to the job when the lead converts.
 export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
   const jobId = forJob || leadId
   const s = useSession(); const toast = useToast(); const planIn = useRef(null)
   const [tick, setTick] = useState(0); const reload = () => setTick((t) => t + 1)
-  const { data, loading, error } = useLoad(async () => { const [d, items] = await Promise.all([rpc('walk_get', { p_job: jobId }), rpc('walk_items_list')]); return { ...d, items, takeoff: d.access === 'office' ? await rpc('takeoff_get', { p_job: jobId }) : [] } }, [jobId, tick])
+  const { data, loading, error } = useLoad(async () => { const [d, items] = await Promise.all([rpc('walk_get', { p_job: jobId }), rpc('walk_items_list')]); return { ...d, items, takeoff: d.access === 'office' ? await rpc('takeoff_get', { p_job: jobId }) : [], rooms: await rpc('room_status', { p_job: jobId, p_work_order: workOrderId || null }) } }, [jobId, tick])
   const [planId, setPlanId] = useState(null), [page, setPage] = useState(1), [pages, setPages] = useState(1), [zoom, setZoom] = useState(1)
-  const [mode, setMode] = useState('device'), [pick, setPick] = useState(''), [edit, setEdit] = useState(null), [tab, setTab] = useState(null), [sel, setSel] = useState(null), [full, setFull] = useState(false), [fix, setFix] = useState(null), [size, setSize] = useState(null), [tool, setTool] = useState('area'), [atype, setAtype] = useState('living'), [draft, setDraft] = useState([])
+  const [mode, setMode] = useState('device'), [pick, setPick] = useState(''), [edit, setEdit] = useState(null), [tab, setTab] = useState(null), [sel, setSel] = useState(null), [full, setFull] = useState(false), [fix, setFix] = useState(null), [size, setSize] = useState(null), [tool, setTool] = useState('area'), [atype, setAtype] = useState('living'), [draft, setDraft] = useState([]), [room, setRoom] = useState(null)
   const plan = data?.plans.find((p) => p.id === planId) || data?.plans[0]
   useEffect(() => { setPage(plan ? recall(plan.id) : 1); setPages(1); setZoom(1) }, [plan?.id])
   useEffect(() => { setDraft([]) }, [plan?.id, page, mode, tool])
@@ -239,7 +264,14 @@ export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
   const changes = (groups.change || []).filter((m) => !m.change_order_id), chosen = sel ? changes.filter((m) => sel.includes(m.id)) : changes
   const total = chosen.reduce((n, m) => n + Number(m.qty) * Number(m.unit_price || 0), 0)
   const item = items.find((i) => i.id === pick)
+  // rooms: marked on the plan once; photos are taken room by room
+  const rooms = (data.rooms || []).map((r) => ({ ...r, done: r.photos.some((ph) => ph.tag === 'complete') })), special = mode === 'takeoff' || mode === 'room'
+  const addRoom = async (at) => {
+    const name = await askText({ title: 'Name this room', label: 'Room', confirmLabel: 'Add room', placeholder: 'Kitchen' }); if (!name) return
+    if (await act(toast, () => rpc('room_save', { p_job: jobId, p: { name, ...(at ? { file_id: plan.id, page, x: at.x, y: at.y } : {}) } }), 'Room added')) { setTab('rooms'); reload() }
+  }
   const tap = async (p) => {
+    if (mode === 'room') { addRoom(p); return }
     if (mode === 'takeoff') { if (!scale) toast('Set this sheet’s scale first.', 'bad'); else if (!size) toast('Takeoff works on PDF plans.', 'bad'); else setDraft((d) => [...d, [Number(p.x.toFixed(5)), Number(p.y.toFixed(5))]]); return }
     const base = { file_id: plan.id, page, x: p.x, y: p.y, kind: mode, item_id: pick || '' }
     if (mode === 'device' && pick) { if (await act(toast, () => rpc('walk_save', { p_job: jobId, p: { ...base, work_order_id: wo || null } }))) reload() } else setEdit({ ...base, unit_price: item?.price ?? '' })
@@ -287,10 +319,10 @@ export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
         <button className="btn small" onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</button>
       </div>
       <div className="walk-modes">
-        <div className="seg" role="tablist" aria-label="What a tap adds">{Object.entries(KINDS).map(([k, [name]]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{name}</button>)}{canMeasure && <button className={mode === 'takeoff' ? 'on' : ''} onClick={() => setMode('takeoff')}>Takeoff</button>}</div>
-        <span className="small muted hint">{mode === 'takeoff' ? (!plan ? 'Upload the plan to measure it.' : !scale ? 'Pick the scale written on this sheet, then trace.' : tool === 'area' ? 'Tap each corner of the area, then Finish.' : 'Tap along the run, then Finish.') : null}</span>
-        <span className="small muted hint" hidden={mode === 'takeoff'}>{!plan ? 'No plan yet: add items with the button, each with a photo and a location.' : mode === 'device' ? (pick ? `Tap the plan to place: ${item?.name.replace(/^Add (an? )?/, '')}` : 'Pick a symbol below, then tap the plan.') : `Tap the plan where the ${(KINDS[mode]?.[0] || "").toLowerCase()} is.`}</span>
-        <button className="btn small primary" style={{ display: mode === 'takeoff' ? 'none' : undefined }} onClick={() => setEdit({ kind: mode === 'device' ? 'change' : mode, item_id: pick, unit_price: item?.price ?? '' })}>{Icon.plus}Add without the plan</button>
+        <div className="seg" role="tablist" aria-label="What a tap adds">{Object.entries(KINDS).map(([k, [name]]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{name}</button>)}<button className={mode === 'room' ? 'on' : ''} onClick={() => setMode('room')}>Rooms</button>{canMeasure && <button className={mode === 'takeoff' ? 'on' : ''} onClick={() => setMode('takeoff')}>Takeoff</button>}</div>
+        <span className="small muted hint">{mode === 'room' ? (plan ? 'Tap each room on the plan and name it. Then tap a room to take its photos.' : 'Add the rooms, then take photos room by room.') : mode === 'takeoff' ? (!plan ? 'Upload the plan to measure it.' : !scale ? 'Pick the scale written on this sheet, then trace.' : tool === 'area' ? 'Tap each corner of the area, then Finish.' : 'Tap along the run, then Finish.') : null}</span>
+        <span className="small muted hint" hidden={special}>{!plan ? 'No plan yet: add items with the button, each with a photo and a location.' : mode === 'device' ? (pick ? `Tap the plan to place: ${item?.name.replace(/^Add (an? )?/, '')}` : 'Pick a symbol below, then tap the plan.') : `Tap the plan where the ${(KINDS[mode]?.[0] || "").toLowerCase()} is.`}</span>
+        <button className="btn small primary" style={{ display: special ? 'none' : undefined }} onClick={() => setEdit({ kind: mode === 'device' ? 'change' : mode, item_id: pick, unit_price: item?.price ?? '' })}>{Icon.plus}Add without the plan</button>
       </div>
       {(mode === 'device' || mode === 'change') && (
         <div className="palette" role="listbox" aria-label="Symbols">{items.filter((i) => !i.name.startsWith('Other')).map((i) => (
@@ -305,11 +337,11 @@ export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
           <button className="btn small" disabled={!draft.length} onClick={() => setDraft((d) => d.slice(0, -1))}>Undo point</button>
         </div>)}
       <div className="walk-body">
-        {plan ? <Sheet key={plan.id} plan={plan} page={page} setPages={onPages} zoom={zoom} setZoom={setZoom} marks={mode === 'takeoff' ? [] : here} shapes={onSheet.filter((k) => k.kind !== 'scale')} draft={mode === 'takeoff' ? draft : null} onSize={setSize} fin={fin} nums={Object.fromEntries((groups.change || []).map((m, i) => [m.id, i + 1]))} onTap={tap} onOpen={(id) => open(marks.find((m) => m.id === id))}
+        {plan ? <Sheet key={plan.id} plan={plan} page={page} setPages={onPages} zoom={zoom} setZoom={setZoom} rooms={rooms.filter((r) => plan && r.file_id === plan.id && r.page === page && r.x != null)} onRoom={(rid) => setRoom(rid)} marks={special ? [] : here} shapes={onSheet.filter((k) => k.kind !== 'scale')} draft={mode === 'takeoff' ? draft : null} onSize={setSize} fin={fin} nums={Object.fromEntries((groups.change || []).map((m, i) => [m.id, i + 1]))} onTap={tap} onOpen={(id) => open(marks.find((m) => m.id === id))}
           onMove={async (id, x, y) => { const m = marks.find((k) => k.id === id); if (m.change_order_id || !(m.mine || data.can_write)) return; if (await act(toast, () => rpc('walk_save', { p_job: jobId, p: { id, x, y } }))) reload() }} />
           : <div className="card noplan"><h2>No plan here yet</h2><p className="muted">{canPlan ? 'Upload the electrical plan (PDF or a photo of it) to drop symbols and change items right on the walls. Until then, add items one at a time; each can carry a photo and a location.' : 'The office hasn’t added a plan. You can still add photos, change items and issues.'}</p></div>}
         <aside className="walk-side">
-          <div className="tabs" role="tablist">{[closeout.length > 0 && ['closeout', `Close out (${toDo})`], ['change', `Change items (${(groups.change || []).length})`], ['device', `Layout (${(groups.device || []).length})`], ['issue', `Issues (${(groups.issue || []).filter((m) => m.status === 'open').length})`], ['photo', `Photos (${(groups.photo || []).length})`], canMeasure && ['takeoff', 'Takeoff']].filter(Boolean).map(([k, l]) => <button key={k} role="tab" aria-selected={tabNow === k} className={tabNow === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+          <div className="tabs" role="tablist">{[closeout.length > 0 && ['closeout', `Close out (${toDo})`], ['change', `Change items (${(groups.change || []).length})`], ['device', `Layout (${(groups.device || []).length})`], ['issue', `Issues (${(groups.issue || []).filter((m) => m.status === 'open').length})`], ['photo', `Photos (${(groups.photo || []).length})`], ['rooms', `Rooms (${rooms.filter((r) => r.done).length}/${rooms.length})`], canMeasure && ['takeoff', 'Takeoff']].filter(Boolean).map(([k, l]) => <button key={k} role="tab" aria-selected={tabNow === k} className={tabNow === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
           {tabNow === 'closeout' && closeout.map((c) => { const left = c.lines.filter((l) => !l.after).length; return (
             <div key={c.id} className="cogroup">
               <div className="cohead"><b>CO {c.number}: {c.title}</b>{c.completed_at ? <Pill color={GREEN}>Complete</Pill> : <span className="small muted">{c.lines.length - left} of {c.lines.length} finished</span>}</div>
@@ -325,6 +357,15 @@ export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
                 : left === 0 ? <button className="btn good" onClick={() => complete(c)}>Mark change order {c.number} complete</button>
                   : <p className="small muted">Take a photo of each item finished. Then the change order can be marked complete.</p>}
             </div>) })}
+          {tabNow === 'rooms' && <>
+            {!rooms.length ? <p className="muted small">No rooms yet. Choose Rooms above and tap each room on the plan. Photos are then taken and kept room by room.</p>
+              : <ul className="wlist">{rooms.map((r) => { const today = r.photos.filter((ph) => ph.today); return (
+                <li key={r.id} className="wrow" role="button" tabIndex={0} onClick={() => setRoom(r.id)} onKeyDown={(e) => e.key === 'Enter' && setRoom(r.id)}>
+                  {r.photos[0]?.thumb ? <img src={r.photos[0].thumb} alt="" /> : <span className="ph">{Icon.camera}</span>}
+                  <div><b>{r.name}</b><div className="small muted">{r.photos.length} photo{r.photos.length === 1 ? '' : 's'}{today.some((ph) => ph.tag === 'arrival') ? ' · before work today ✓' : ''}{today.some((ph) => ph.tag === 'progress') ? ' · end of day ✓' : ''}</div></div>
+                  {r.done ? <Pill color={GREEN}>Complete</Pill> : <Pill color="#B45309">Needs completion photo</Pill>}</li>) })}</ul>}
+            <button className="btn small" style={{ marginTop: 8 }} onClick={() => addRoom(null)}>{Icon.plus}Add a room</button>
+          </>}
           {tabNow === 'takeoff' && <>
             <ul className="counts">{Object.entries(AREAS).map(([k, [name, color]]) => <li key={k}><span><i className="sw" style={{ background: color }} />{name}</span><b>{Math.round(sums[k]).toLocaleString()} sq ft</b></li>)}
               <li className="total"><span>Under roof</span><b>{Math.round(roof).toLocaleString()} sq ft</b></li></ul>
@@ -346,6 +387,7 @@ export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
           {tabNow === 'photo' && (!(groups.photo || []).length ? <p className="muted small">Arrival, end-of-day and progress photos.</p> : <div className="pgrid">{groups.photo.map((m) => <button key={m.id} type="button" onClick={() => setEdit(m)}>{m.photo_thumb ? <img src={m.photo_thumb} alt={m.note || 'Photo'} /> : <span className="ph">{Icon.camera}</span>}<span className="small">{TAGS[m.tag]} · {new Date(m.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span><span className="small faint">{m.by}</span></button>)}</div>)}
         </aside>
       </div>
+      {room && rooms.find((r) => r.id === room) && <RoomPhotos room={rooms.find((r) => r.id === room)} folder={folder} workOrderId={wo} lead={data.lead} onClose={() => setRoom(null)} onSaved={reload} />}
       {fix && <DoneForm co={fix.co} line={fix.line} folder={folder} office={data.can_write} onClose={() => setFix(null)} onSaved={reload} />}
       {edit && <MarkForm jobId={jobId} mark={edit} data={data} items={items} folder={folder} workOrderId={wo} onClose={() => setEdit(null)} onSaved={(kind) => { if (kind) setTab(kind); reload() }} />}
     </div>

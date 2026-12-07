@@ -416,6 +416,9 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .shapes .run { fill: none; stroke: #B42318; stroke-width: 3; vector-effect: non-scaling-stroke; } .shapes .draft { fill: none; stroke: #111827; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 .vtx { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #111827; border: 2px solid #fff; pointer-events: none; }
 .tkbar select.input { width: auto; } .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; } .counts li.total { font-weight: 700; border-bottom: 0; } .wrow.tk { cursor: default; } .wrow.tk .ph .sw { margin: 0; width: 18px; height: 18px; }
+.walk > * { min-width: 0; } .walk-modes .seg { max-width: 100%; min-width: 0; overflow-x: auto; flex-wrap: nowrap; } .walk-modes .seg button { flex: none; } .tkbar select.input { max-width: 100%; }
+.roompin { position: absolute; transform: translate(-50%, -50%); padding: 3px 9px; border-radius: 999px; border: 2px solid #fff; background: #B45309; color: #fff; font: 600 12px/1.3 system-ui, sans-serif; white-space: nowrap; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); } .roompin.done { background: #16803C; }
+.roomrow { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); } .roomrow:last-child { border-bottom: 0; } .addshot { aspect-ratio: 1; display: grid; place-items: center; align-content: center; gap: 4px; font-size: 12px; }
 .drawing { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 3px 9px; border-radius: 999px; background: rgba(17,24,39,.78); color: #fff; font-size: 12px; }
 .mark i.fin { background: #16803C; }
 .cogroup { display: grid; gap: 8px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); } .cogroup:last-child { border-bottom: 0; margin-bottom: 0; }

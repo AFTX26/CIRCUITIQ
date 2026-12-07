@@ -24,6 +24,13 @@ async def main():
         side = await pg.inner_text('.walk-side'); import re; m = re.search(r'Under roof\s*([\d,]+) sq ft', side); assert m and int(m.group(1).replace(',', '')) > 100 and 'Living:' in side, side
         await pg.screenshot(path=f'{out}/takeoff.png')
         await pg.click('.walk-side button:has-text("Put these on the job")'); await pg.wait_for_timeout(700)
+        # rooms: mark one on the plan, tap it, take its before-work photo
+        await pg.click('.walk-modes .seg button:has-text("Rooms")'); await pg.mouse.click(*at(0.82, 0.20)); await pg.wait_for_selector('[role=dialog]')
+        await pg.fill('[role=dialog] input', 'Garage'); await pg.click('[role=dialog] button:has-text("Add room")'); await pg.wait_for_selector('.sheet .roompin')
+        await pg.click('.sheet .roompin'); await pg.wait_for_selector('[role=dialog] .roomrow')
+        await pg.set_input_files('[role=dialog] .roomrow >> nth=0 >> input[type=file]', f'{out}/photo.jpg'); await pg.wait_for_selector('[role=dialog] .roomrow img', timeout=15000)
+        await pg.screenshot(path=f'{out}/room.png'); await pg.click('[role=dialog] button:has-text("Done")'); await pg.wait_for_selector('[role=dialog]', state='detached')
+        side = await pg.inner_text('.walk-side'); assert 'Rooms (0/1)' in side and 'Garage' in side and 'before work today' in side and 'Needs completion photo' in side, side
         await pg.click('.walk-modes .seg button:has-text("Layout")')
         await pg.click('.palette button[title="Add duplex receptacle"]')
         for fx, fy in ((0.12, 0.30), (0.30, 0.47), (0.40, 0.14)):
