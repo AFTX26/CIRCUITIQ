@@ -303,7 +303,8 @@ begin
   -- ===== files =====
   perform t.as_user(l1);
   perform t.ok(_file_ok(co || '/wo/' || wo || '/photo.jpg', true) and _file_ok(co || '/crews/' || crew1 || '/coi.pdf', true), 'a crew lead can use their own work order and crew folders');
-  perform t.ok(not _file_ok(co || '/wo/' || wo2 || '/photo.jpg', false) and not _file_ok(co || '/crews/' || crew2 || '/coi.pdf', false) and not _file_ok(co || '/jobs/' || job || '/plan.pdf', false), 'but not another crew''s folders or the job''s files');
+  perform t.ok(not _file_ok(co || '/wo/' || wo2 || '/photo.jpg', false) and not _file_ok(co || '/crews/' || crew2 || '/coi.pdf', false) and not _file_ok(co || '/jobs/' || job || '/plan.pdf', true), 'but not another crew''s folders, and they can''t write to the job''s files');
+  perform t.ok(_file_ok(co || '/jobs/' || job || '/plan.pdf', false), 'they can open the plans of a job they have a work order on (since the walkthrough, migration 0015)');
   perform t.as_user(x);
   perform t.ok(not _file_ok(co || '/jobs/' || job || '/plan.pdf', false) and not _file_ok(co2 || '/jobs/' || job || '/plan.pdf', false), 'another company can''t reach this company''s files');
 
