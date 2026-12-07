@@ -305,7 +305,7 @@ describe('walkthrough and change orders from the field', () => {
   it('an item added in the field, with no plan, becomes a change order', async () => {
     const [j] = await admin("insert into jobs (company_id, name, address) select company_id, 'Field walk job', '22 Test Ln' from profiles where email = 'owner@a.test' returning id")
     const v = await open('owner', `/jobs/${j.id}?tab=walk`)
-    await v.check(['No plan on this job yet', 'Upload the plan', 'Change items (0)', 'duplex receptacle', '3-way switch'])
+    await v.check(['No plan here yet', 'Upload the plan', 'Change items (0)', 'duplex receptacle', '3-way switch'])
     click(v.container, 'Add without the plan')
     const d = await dialog()
     expect(d.querySelector('.kinds button.on').textContent).toContain('Change item')
@@ -356,7 +356,7 @@ describe('walkthrough and change orders from the field', () => {
     await see('lead1', `/crew/work-orders/${w.id}`, ['Photos and the plan', 'Arrival photo', 'End-of-day photo', 'Open the plan, walkthrough and change orders', 'Approved change orders are closed out there too'])
     const [j] = await admin("select id from jobs where name = 'Field walk job'")
     await see('emp', `/field/jobs/${j.id}`, ['Plan, photos and walkthrough'])
-    await see('emp', `/field/jobs/${j.id}/walk`, ['No plan on this job yet', 'Add GFCI receptacle × 3', 'Back patio, by the door', 'on change order 1 (draft)'], ['$', 'Create change order'])
+    await see('emp', `/field/jobs/${j.id}/walk`, ['No plan here yet', 'Add GFCI receptacle × 3', 'Back patio, by the door', 'on change order 1 (draft)'], ['$', 'Create change order'])
   })
 })
 
@@ -371,6 +371,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('owner', '/leads', ['Bluebonnet Homes', '30 Wren Ct', 'The Ash', '$5,200'])
     let v = await open('owner', `/leads/${l.id}`)
     await v.check(['30 Wren Ct', 'Bluebonnet Homes', 'Project', 'Contact', 'Site visits and walkthroughs', 'Nothing scheduled', 'Notes, calls and emails', 'Convert to a job', 'Plans and files (0)', 'Estimates and proposals (0)', 'Contracts'])
+    click(v.container, 'Plan walkthrough'); await shows(v, 'No plan here yet'); await v.check(['30 Wren Ct', 'Upload the plan', 'duplex receptacle', 'Change items (0)'], ['J-', 'Create change order']); click(v.container, 'Overview'); await shows(v, 'Site visits and walkthroughs')
     click(v.container, 'Schedule'); let d = await dialog(); expect(d.querySelector('select').value).toBe('site_visit'); click(d, 'Schedule'); await shows(v, 'Site visit ·')
     click(v.container, 'Call'); fireEvent.change(v.container.querySelector('textarea[aria-label="What happened"]'), { target: { value: 'Bo says plans are final Friday.' } }); click(v.container, 'Add to the log')
     await shows(v, 'Bo says plans are final Friday.'); await v.check(['Call'])

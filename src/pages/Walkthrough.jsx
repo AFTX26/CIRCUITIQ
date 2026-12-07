@@ -184,7 +184,9 @@ export function DoneForm({ co, line, folder, office, onClose, onSaved }) {
   )
 }
 
-export function Walkthrough({ jobId, workOrderId, back }) {
+// jobId, or leadId for a lead's plans: the database takes either id, and the marks move to the job when the lead converts.
+export function Walkthrough({ jobId: forJob, leadId, workOrderId, back }) {
+  const jobId = forJob || leadId
   const s = useSession(); const toast = useToast(); const planIn = useRef(null)
   const [tick, setTick] = useState(0); const reload = () => setTick((t) => t + 1)
   const { data, loading, error } = useLoad(async () => { const [d, items] = await Promise.all([rpc('walk_get', { p_job: jobId }), rpc('walk_items_list')]); return { ...d, items } }, [jobId, tick])
@@ -198,7 +200,7 @@ export function Walkthrough({ jobId, workOrderId, back }) {
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
   const { items, marks } = data, wo = workOrderId || data.work_orders[0]?.id
-  const folder = data.access === 'crew' ? `${s.company.id}/wo/${wo}/walk` : `${s.company.id}/jobs/${jobId}/walk`
+  const folder = leadId ? `${s.company.id}/leads/${leadId}/walk` : data.access === 'crew' ? `${s.company.id}/wo/${wo}/walk` : `${s.company.id}/jobs/${jobId}/walk`
   const here = marks.filter((m) => plan && m.file_id === plan.id && m.page === page && m.x != null)
   const changes = (groups.change || []).filter((m) => !m.change_order_id), chosen = sel ? changes.filter((m) => sel.includes(m.id)) : changes
   const total = chosen.reduce((n, m) => n + Number(m.qty) * Number(m.unit_price || 0), 0)
@@ -209,7 +211,7 @@ export function Walkthrough({ jobId, workOrderId, back }) {
   }
   const addPlan = async (e) => {
     const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
-    if (await act(toast, async () => { const up = await uploadFile(`${s.company.id}/jobs/${jobId}`, f); const [row] = await q(db('job_files').insert({ job_id: jobId, kind: 'plan', ...up }).select('id')); setPlanId(row.id) }, 'Plan added')) reload()
+    if (await act(toast, async () => { const up = await uploadFile(`${s.company.id}/${leadId ? 'leads' : 'jobs'}/${jobId}`, f); const [row] = await q(leadId ? db('lead_files').insert({ lead_id: leadId, kind: 'plan', ...up }).select('id') : db('job_files').insert({ job_id: jobId, kind: 'plan', ...up }).select('id')); setPlanId(row.id) }, 'Plan added')) reload()
   }
   const makeCo = async () => {
     const title = await askText({ title: 'Create the change order', message: `${chosen.length} item${chosen.length === 1 ? '' : 's'}${data.prices ? `, ${money2(total)}` : ''}. It’s created as a draft on the job, ready to send for signature.`, label: 'Title', initial: 'Walkthrough changes', confirmLabel: 'Create change order' })
@@ -228,7 +230,7 @@ export function Walkthrough({ jobId, workOrderId, back }) {
   }
   const reopen = async (c) => { if (await act(toast, () => rpc('change_order_reopen', { p_id: c.id }), 'Reopened')) reload() }
   const counts = Object.entries((groups.device || []).reduce((o, m) => { o[m.label] = (o[m.label] || 0) + Number(m.qty); return o }, {})).sort()
-  const canPlan = data.access !== 'crew', canCo = s.is('owner', 'pm', 'estimator')
+  const canPlan = data.access !== 'crew', canCo = s.is('owner', 'pm', 'estimator') && !data.lead
   const Row = ({ m, n }) => (
     <li className="wrow" onClick={() => open(m)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && open(m)}>
       {m.photo_thumb ? <img src={m.photo_thumb} alt="" /> : <span className="ph">{m.kind === 'photo' ? Icon.camera : <Glyph symbol={m.kind === 'issue' ? 'tri:!' : m.symbol} color={KINDS[m.kind][1]} size={30} />}</span>}
@@ -241,7 +243,7 @@ export function Walkthrough({ jobId, workOrderId, back }) {
     <div className={`walk ${full ? 'full' : ''}`}>
       <div className="walk-bar">
         {back && <Link className="back-btn" to={back} style={{ margin: 0 }}>‹ Back</Link>}
-        <strong className="job">J-{data.job.number} {data.job.name}</strong>
+        <strong className="job">{data.job.number ? `J-${data.job.number} ` : ''}{data.job.name}</strong>
         {data.plans.length > 1 && <select className="input" aria-label="Plan" value={plan?.id} onChange={(e) => setPlanId(e.target.value)}>{data.plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         {plan && pages > 1 && <span className="pager"><button className="btn small" aria-label="Sheet before" disabled={page <= 1} onClick={() => go(page - 1)}>‹</button><span className="small">Sheet {page} of {pages}</span><button className="btn small" aria-label="Next sheet" disabled={page >= pages} onClick={() => go(page + 1)}>›</button></span>}
         {plan && <span className="pager"><button className="btn small" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.5, z / 1.3))}>−</button><button className="btn small" onClick={() => setZoom(1)}>Fit</button><button className="btn small" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(5, z * 1.3))}>+</button></span>}
@@ -261,7 +263,7 @@ export function Walkthrough({ jobId, workOrderId, back }) {
       <div className="walk-body">
         {plan ? <Sheet key={plan.id} plan={plan} page={page} setPages={onPages} zoom={zoom} setZoom={setZoom} marks={here} fin={fin} nums={Object.fromEntries((groups.change || []).map((m, i) => [m.id, i + 1]))} onTap={tap} onOpen={(id) => open(marks.find((m) => m.id === id))}
           onMove={async (id, x, y) => { const m = marks.find((k) => k.id === id); if (m.change_order_id || !(m.mine || data.can_write)) return; if (await act(toast, () => rpc('walk_save', { p_job: jobId, p: { id, x, y } }))) reload() }} />
-          : <div className="card noplan"><h2>No plan on this job yet</h2><p className="muted">{canPlan ? 'Upload the electrical plan (PDF or a photo of it) to drop symbols and change items right on the walls. Until then, add items one at a time; each can carry a photo and a location.' : 'The office hasn’t added a plan. You can still add photos, change items and issues.'}</p></div>}
+          : <div className="card noplan"><h2>No plan here yet</h2><p className="muted">{canPlan ? 'Upload the electrical plan (PDF or a photo of it) to drop symbols and change items right on the walls. Until then, add items one at a time; each can carry a photo and a location.' : 'The office hasn’t added a plan. You can still add photos, change items and issues.'}</p></div>}
         <aside className="walk-side">
           <div className="tabs" role="tablist">{[closeout.length > 0 && ['closeout', `Close out (${toDo})`], ['change', `Change items (${(groups.change || []).length})`], ['device', `Layout (${(groups.device || []).length})`], ['issue', `Issues (${(groups.issue || []).filter((m) => m.status === 'open').length})`], ['photo', `Photos (${(groups.photo || []).length})`]].filter(Boolean).map(([k, l]) => <button key={k} role="tab" aria-selected={tabNow === k} className={tabNow === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
           {tabNow === 'closeout' && closeout.map((c) => { const left = c.lines.filter((l) => !l.after).length; return (
@@ -283,7 +285,7 @@ export function Walkthrough({ jobId, workOrderId, back }) {
             {!(groups.change || []).length ? <p className="muted small">Extras the customer asks for go here. Pick the item, tap the wall, take the photo.</p> : (
               <ul className="wlist">{(groups.change || []).map((m, i) => <div key={m.id} className="pickrow">{canCo && !m.change_order_id && <input type="checkbox" aria-label={`Include ${m.label}`} checked={!sel || sel.includes(m.id)} onChange={(e) => { const cur = sel || changes.map((c) => c.id); setSel(e.target.checked ? [...cur, m.id] : cur.filter((x) => x !== m.id)) }} />}<Row m={m} n={i + 1} /></div>)}</ul>)}
             {changes.length > 0 && (canCo ? <div className="cobar"><div><b>{chosen.length} item{chosen.length === 1 ? '' : 's'}</b>{data.prices && <span> · {money2(total)}</span>}</div><button className="btn primary" disabled={!chosen.length} onClick={makeCo}>Create change order</button></div>
-              : <p className="small muted">The office prices these and sends the change order to the customer.</p>)}
+              : <p className="small muted">{data.lead ? 'Priced extras noted on the lead. They can go on a change order once this is a job.' : 'The office prices these and sends the change order to the customer.'}</p>)}
           </>}
           {tabNow === 'device' && (!counts.length ? <p className="muted small">Symbols placed on the plan are counted here.</p> : <><ul className="counts">{counts.map(([l, n]) => <li key={l}><span>{l.replace(/^Add (an? )?/, '')}</span><b>{n}</b></li>)}</ul><ul className="wlist">{(groups.device || []).filter((m) => m.note || m.location || m.photo_thumb).map((m) => <Row key={m.id} m={m} />)}</ul></>)}
           {tabNow === 'issue' && (!(groups.issue || []).length ? <p className="muted small">Things to correct, each with a photo and a note.</p> : <ul className="wlist">{groups.issue.map((m) => <div key={m.id} className="pickrow"><Row m={m} />

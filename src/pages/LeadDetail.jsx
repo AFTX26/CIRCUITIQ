@@ -11,6 +11,7 @@ import { EST_STATUS, JOB_STATUS } from '../lib/constants'
 import { fmtDate, fmtSize, money, money2 } from '../lib/format'
 import { leadFields } from './Leads'
 import { Contracts } from './JobWork'
+import { Walkthrough } from './Walkthrough'
 
 export const VISITS = { site_visit: 'Site visit', walkthrough: 'Walkthrough', meeting: 'Meeting', call: 'Call' }
 const LOGS = { note: 'Note', call: 'Call', email: 'Email', text: 'Text', meeting: 'Meeting' }
@@ -45,7 +46,7 @@ export function LeadDetail() {
     if (!(await askConfirm({ title: 'Make this an active job?', message: signed ? 'The signed proposal sets the job’s contract, square footage and budget. The plans, contracts and history come with it.' : 'The job starts with this lead’s customer, address, plans and contracts. There is no signed proposal yet, so the contract amount starts at zero; a proposal signed later sets it.', confirmLabel: 'Create the job' }))) return
     await act(toast, async () => { const jid = signed ? await rpc('job_create_from_estimate', { p_estimate: signed.id, p_billing: 'invoice' }) : await rpc('lead_to_job', { p_lead: l.id }); nav(`/jobs/${jid}`) }, 'Job created')
   }
-  const tabs = [['overview', 'Overview'], ['plans', `Plans and files (${data.files.length})`], ['estimates', `Estimates and proposals (${estimates.length})`], ['contracts', 'Contracts']]
+  const tabs = [['overview', 'Overview'], ['plans', `Plans and files (${data.files.length})`], !job && ['walk', 'Plan walkthrough'], ['estimates', `Estimates and proposals (${estimates.length})`], ['contracts', 'Contracts']].filter(Boolean)
   return (
     <div className="stack">
       <div><BackLink to="/leads">Leads</BackLink>
@@ -60,6 +61,7 @@ export function LeadDetail() {
       {job && <div className="callout good">This lead is now job <Link to={`/jobs/${job.id}`}>J-{job.number} {job.name}</Link> (<Status map={JOB_STATUS} value={job.status} />). Its plans, contracts and estimates carried over.</div>}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'overview' && <Overview data={data} can={can} stage={stage} customer={customer} setStage={setStage} again={again} tick={tick} />}
+      {tab === 'walk' && !job && <Walkthrough leadId={l.id} />}
       {tab === 'plans' && <Plans l={l} files={data.files} can={can} again={again} />}
       {tab === 'estimates' && <Estimates l={l} estimates={estimates} again={again} />}
       {tab === 'contracts' && <Contracts lead={{ ...l, customer_name: customer?.name }} />}
@@ -139,7 +141,7 @@ function Plans({ l, files, can, again }) {
   return (
     <div className="card">
       <div className="card-head"><h2>Plans and files</h2>{can && <label className="btn primary">{Icon.plus}{busy ? 'Uploading…' : 'Add plans or photos'}<input type="file" accept="application/pdf,image/*" multiple hidden onChange={upload} disabled={busy} /></label>}</div>
-      <p className="muted small" style={{ margin: '0 0 10px' }}>The builder’s plans and any photos from the site. They go with the lead into the job, where the plan opens for the electrical walkthrough.</p>
+      <p className="muted small" style={{ margin: '0 0 10px' }}>The builder’s plans and any photos from the site. Open a plan under Plan walkthrough to drop symbols on it with the customer. Plans and marks go with the lead into the job.</p>
       {!files.length ? <p className="muted">No plans yet.</p> : <ul className="filelist">{files.map((f) => (
         <li key={f.id}><button className="link-btn" onClick={() => act(toast, () => openFile(f.path))}>{f.kind === 'plan' ? Icon.file : Icon.image}{f.name}</button>
           <span className="small muted">{f.kind === 'plan' ? 'Plan' : 'Photo'} · {fmtSize(f.size)} · {fmtDate(f.created_at)}</span>{can && <button className="btn small ghost" aria-label={`Delete ${f.name}`} onClick={() => del(f)}>{Icon.trash}</button>}</li>))}</ul>}
