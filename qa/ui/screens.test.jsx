@@ -407,6 +407,14 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     click(v.container, 'Walk it and sign off'); const m = await dialog(); expect(m.textContent).toContain('Signing off releases this work to be paid'); expect([...m.querySelectorAll('button')].find((b) => b.textContent === 'Sign off').disabled).toBe(true); v.done()
     await admin('delete from work_inspections where id = $1', [i.id])
   })
+  it('an individual is added as a crew of one and invited in one step', async () => {
+    const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
+    click(v.container, 'Add an individual'); const d = await dialog()
+    const [n, e] = d.querySelectorAll('input'); fireEvent.change(n, { target: { value: 'Ivy Solo' } }); fireEvent.change(e, { target: { value: 'Ivy@Solo.test' } })
+    click(d, 'Add and invite'); await shows(v, 'Ivy Solo'); v.done()
+    const [r] = await admin("select c.name, c.phases, i.role, i.email, i.full_name from crews c join invites i on i.crew_id = c.id where c.name = 'Ivy Solo'")
+    expect(r).toEqual({ name: 'Ivy Solo', phases: ['rough', 'trim'], role: 'crew_lead', email: 'ivy@solo.test', full_name: 'Ivy Solo' })
+  })
   it('a job with a signed estimate and work orders: estimate and schedule tabs; contract templates in Settings', async () => {
     let v = await open('owner', `/jobs/${ID.job}?tab=estimate`)
     await v.check(['This job has a signed estimate', 'This job’s contract', 'Accepted'], ['Start the estimate']); v.done(); cleanup()
