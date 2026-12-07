@@ -3,7 +3,7 @@ import { db, q, useLoad } from '../lib/db'
 import { Loading, PageHead, Status } from '../components/forms'
 import { Empty } from '../components/ui'
 import { useSession } from '../lib/session'
-import { CREW_PHASES, WO_STATUS } from '../lib/constants'
+import { WO_PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, money2 } from '../lib/format'
 
 export function WorkOrders() {
@@ -31,7 +31,7 @@ export function WorkOrders() {
           <thead><tr><th>Work order</th><th>House</th><th>Crew</th><th>Status</th><th>Date</th>{seesPay && <th className="num">Pay</th>}</tr></thead>
           <tbody>{rows.map((w) => (
             <tr key={w.id} className="click" onClick={() => nav(`/work-orders/${w.id}`)}>
-              <td><strong>WO-{w.number}</strong> {CREW_PHASES[w.phase]}{w.revision > 1 && <span className="muted small"> · rev {w.revision}</span>}</td><td>J-{w.job_number} {w.address || w.job_name}</td><td>{crewName[w.crew_id]}</td>
+              <td><strong>WO-{w.number}</strong> {WO_PHASES[w.phase]}{w.revision > 1 && <span className="muted small"> · rev {w.revision}</span>}</td><td>J-{w.job_number} {w.address || w.job_name}</td><td>{crewName[w.crew_id]}</td>
               <td><Status map={WO_STATUS} value={w.status} /></td><td>{w.scheduled_start ? fmtDate(w.scheduled_start) : w.target_start ? <span className="muted">Target {fmtDate(w.target_start)}</span> : ''}</td>
               {seesPay && <td className="num">{money2(w.total_amount)}</td>}
             </tr>))}</tbody>

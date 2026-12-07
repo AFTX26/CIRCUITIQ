@@ -6,14 +6,14 @@ import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../lib/db'
 import { FormModal, History, Loading, Status } from '../components/forms'
 import { BackLink, Icon, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
-import { CREW_INV_STATUS, CREW_PHASES, WO_STATUS } from '../lib/constants'
+import { CREW_INV_STATUS, WO_PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, money2 } from '../lib/format'
 import { WoInspection } from './Inspections'
 
 export function PayBreakdown({ w, adders, backcharges }) {
   return (
     <div className="recap">
-      <span>{Number(w.sqft).toLocaleString()} sq ft under roof × ${Number(w.rate).toFixed(4).replace(/0{1,2}$/, '')} per sq ft</span><span className="num">{money2(w.base_amount)}</span>
+      <span>{w.phase === 'other' ? 'Flat amount for this work' : <>{Number(w.sqft).toLocaleString()} sq ft under roof × ${Number(w.rate).toFixed(4).replace(/0{1,2}$/, '')} per sq ft</>}</span><span className="num">{money2(w.base_amount)}</span>
       {adders.filter((a) => a.status === 'approved').map((a) => [<span key={a.id}>{a.name} × {Number(a.qty)}</span>, <span className="num" key={`${a.id}v`}>{money2(a.amount)}</span>])}
       {backcharges.map((b) => [<span key={b.id} className="bad">Backcharge: {b.reason}</span>, <span className="num bad" key={`${b.id}v`}>−{money2(b.amount)}</span>])}
       <span className="tot">Work order pay</span><span className="num tot">{money2(w.total_amount)}</span>
@@ -58,7 +58,7 @@ export function WorkOrderDetail() {
     <div className="stack">
       <div><BackLink to="/work-orders">Work orders</BackLink>
         <div className="page-head" style={{ marginBottom: 0 }}>
-          <div><h1>WO-{w.number} {CREW_PHASES[w.phase]}{w.revision > 1 && <span className="muted" style={{ fontSize: 16 }}> rev {w.revision}</span>}</h1>
+          <div><h1>WO-{w.number} {WO_PHASES[w.phase]}{w.revision > 1 && <span className="muted" style={{ fontSize: 16 }}> rev {w.revision}</span>}</h1>
             <p><Link to={`/jobs/${w.job_id}`}>J-{w.job_number} {w.job_name}</Link> · <Link to={`/crews/${w.crew_id}`}>{crew?.name}</Link> · <Status map={WO_STATUS} value={st} /></p></div>
           <div className="row">
             {canFlow && ['draft', 'declined', 'expired'].includes(st) && <button className="btn primary" onClick={send}>{Icon.send}{st === 'draft' ? 'Send to crew' : 'Send again'}</button>}

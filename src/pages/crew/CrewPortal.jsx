@@ -6,7 +6,7 @@ import { db, q, rpc, useLoad } from '../../lib/db'
 import { Loading, Status } from '../../components/forms'
 import { Field, Modal, useToast } from '../../components/ui'
 import { useSession } from '../../lib/session'
-import { CREW_INV_STATUS, CREW_PHASES, WO_STATUS } from '../../lib/constants'
+import { CREW_INV_STATUS, WO_PHASES, WO_STATUS } from '../../lib/constants'
 import { dayISO, fmtDate, fmtDateTime, money2, todayISO } from '../../lib/format'
 import { InvoiceDetail } from '../Payables'
 import { NotifyPrefs } from '../../components/Shell'
@@ -16,20 +16,46 @@ const sum = (l, k = 'amount') => l.reduce((a, x) => a + Number(x[k]), 0)
 function WoCard({ w, note }) {
   return (
     <Link to={`/crew/work-orders/${w.id}`} className="wo-card" style={{ '--c': WO_STATUS[w.status][1] }}>
-      <div className="row between"><strong>{CREW_PHASES[w.phase]} · {w.address || w.job_name}</strong><Status map={WO_STATUS} value={w.status} /></div>
+      <div className="row between"><strong>{WO_PHASES[w.phase]} · {w.address || w.job_name}</strong><Status map={WO_STATUS} value={w.status} /></div>
       <div className="row between small"><span className="muted">{w.builder_name}{w.plan_name && ` · ${w.plan_name}`} · WO-{w.number}</span><strong>{money2(w.total_amount)}</strong></div>
       {note && <div className="small" style={{ marginTop: 4 }}>{note}</div>}
     </Link>
   )
 }
 
+// Work offered to several crews at once. Accepting says "I'll take it, starting then"; the office picks who gets it.
+function OfferCard({ o, onDone }) {
+  const toast = useToast(); const [open, setOpen] = useState(false); const [start, setStart] = useState(o.target_start ? `${o.target_start}T07:00` : ''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
+  const send = async (accept) => {
+    setBusy(true)
+    try { await rpc('wo_offer_respond', { p_offer: o.id, p_accept: accept, p_start: accept ? new Date(start).toISOString() : null, p_note: note }); toast(accept ? 'Sent. The office picks who gets it and you’ll get a notice either way.' : 'Declined.'); setOpen(false); onDone() } catch (e) { toast(e.message, 'bad') } finally { setBusy(false) }
+  }
+  return (
+    <div className="wo-card" style={{ '--c': o.response === 'accepted' ? '#16803C' : o.response === 'declined' ? '#5A667B' : '#B45309' }}>
+      <div className="row between"><strong>{o.title} · {o.address || o.job}</strong><strong>{money2(o.pay)}</strong></div>
+      <div className="small muted">{[o.city, o.sqft ? `${Number(o.sqft).toLocaleString()} sq ft under roof` : 'Flat amount', o.target_start ? `start wanted ${fmtDate(o.target_start)}` : ''].filter(Boolean).join(' · ')}</div>
+      {o.scope && <div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{o.scope}</div>}
+      <div className="small" style={{ marginTop: 4 }}>{o.response === 'accepted' ? <span className="good">You accepted, starting {fmtDateTime(o.start_at)}. Waiting for the office to pick.</span> : o.response === 'declined' ? <span className="muted">You declined.</span> : o.deadline ? <span className="warn">Answer by {fmtDateTime(o.deadline)}</span> : 'Offered to more than one crew. The office picks from those who accept.'}</div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn small primary" onClick={() => setOpen(true)}>{o.response === 'accepted' ? 'Change my start' : 'Accept'}</button>
+        {o.response !== 'declined' && <button className="btn small" disabled={busy} onClick={() => send(false)}>{o.response === 'accepted' ? 'Take it back' : 'Decline'}</button>}
+      </div>
+      {open && <Modal title={`Accept: ${o.title}`} onClose={() => setOpen(false)} footer={<button className="btn good" disabled={busy || !start} onClick={() => send(true)}>Accept for {money2(o.pay)}</button>}>
+        <Field label="Date and time you would start"><input className="input" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label="Note to the office" hint="optional"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <p className="small muted" style={{ margin: 0 }}>Accepting doesn’t make it yours yet. The office awards it to one of the crews who accept, and you can take your answer back until then.</p>
+      </Modal>}
+    </div>
+  )
+}
+
 export function CrewHome() {
   const s = useSession()
-  const [prefs, setPrefs] = useState(false)
+  const [prefs, setPrefs] = useState(false); const [tick, setTick] = useState(0)
   const { data, loading, error } = useLoad(async () => {
-    const [wos, blockers, crew] = await Promise.all([q(db('work_orders').select('*').order('created_at', { ascending: false })), rpc('crew_compliance', { p_crew: s.profile.crew_id }), q(db('crews').select('name, status').eq('id', s.profile.crew_id).maybeSingle())])
-    return { wos, blockers, crew }
-  }, [])
+    const [wos, blockers, crew, offers] = await Promise.all([q(db('work_orders').select('*').order('created_at', { ascending: false })), rpc('crew_compliance', { p_crew: s.profile.crew_id }), q(db('crews').select('name, status').eq('id', s.profile.crew_id).maybeSingle()), rpc('wo_offer_list', {})])
+    return { wos, blockers, crew, offers: offers || [] }
+  }, [tick])
   if (loading || error) return <Loading error={error} />
   const by = (...st) => data.wos.filter((w) => st.includes(w.status))
   const answer = by('sent').sort((a, b) => a.expires_at.localeCompare(b.expires_at))
@@ -42,6 +68,7 @@ export function CrewHome() {
       {!s.profile.notify_sms && <div className="callout">Want new work orders by text? <button className="link-btn" onClick={() => setPrefs(true)}>Turn on text messages</button> so one doesn’t expire while you’re on a job.</div>}
       {prefs && <NotifyPrefs onClose={() => setPrefs(false)} />}
       {data.blockers.length > 0 && <Link to="/crew/compliance" className="callout bad" style={{ color: 'inherit', display: 'block' }}><strong>You can’t be sent new work or paid until this is fixed:</strong> {data.blockers.join('; ')}. Tap to fix it.</Link>}
+      {data.offers.length > 0 && <section className="stack gap-s"><h2>Open work you can take</h2>{data.offers.map((o) => <OfferCard key={o.id} o={o} onDone={() => setTick((t) => t + 1)} />)}</section>}
       {answer.length > 0 && <section className="stack gap-s"><h2>Needs your answer</h2>{answer.map((w) => <WoCard key={w.id} w={w} note={<span className="warn">Answer by {fmtDateTime(w.expires_at)}{w.target_start && ` · start ${fmtDate(w.target_start)}`}</span>} />)}</section>}
       <section className="stack gap-s"><h2>Coming up</h2>
         {!coming.length && <p className="muted">Nothing scheduled. New work orders show up here and you get a notice.</p>}
@@ -89,7 +116,7 @@ export function CrewPay() {
         {!live.length ? <p className="muted">No work orders yet.</p> : <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>Work order</th><th>Where</th><th>Start</th><th>Status</th><th className="num">Pays</th><th>Pay date</th></tr></thead>
           <tbody>{live.map((w) => (
-            <tr key={w.id}><td><Link to={`/crew/work-orders/${w.id}`}><strong>WO-{w.number}</strong> {CREW_PHASES[w.phase]}</Link></td><td>{w.job_name}<div className="small muted">{w.address}</div></td>
+            <tr key={w.id}><td><Link to={`/crew/work-orders/${w.id}`}><strong>WO-{w.number}</strong> {WO_PHASES[w.phase]}</Link></td><td>{w.job_name}<div className="small muted">{w.address}</div></td>
               <td>{w.scheduled_start ? <>{fmtDate(w.scheduled_start)}<div className="small muted">confirmed</div></> : w.target_start ? <>{fmtDate(w.target_start)}<div className="small muted">estimated</div></> : '—'}</td>
               <td><Status map={WO_STATUS} value={w.status} /></td><td className="num">{money2(w.total_amount)}</td>
               <td>{w.status === 'paid' ? 'Paid' : w.completed_at ? fmtDate(payDate(w.completed_at).toISOString()) : ''}</td></tr>))}</tbody>
@@ -108,13 +135,13 @@ export function CrewPay() {
         {inv.map((i) => (
           <button key={i.id} className="wo-card" style={{ '--c': CREW_INV_STATUS[i.status][1], textAlign: 'left', cursor: 'pointer', width: '100%' }} onClick={() => { setOpen(i); setName('') }}>
             <div className="row between"><strong>Invoice {i.number}{i.kind === 'holdback' && ' · holdback'}</strong><strong>{money2(i.amount)}</strong></div>
-            <div className="row between small"><span className="muted">WO-{i.detail?.work_order} {CREW_PHASES[i.detail?.phase]} · {i.detail?.address}</span><Status map={CREW_INV_STATUS} value={i.status} /></div>
+            <div className="row between small"><span className="muted">WO-{i.detail?.work_order} {WO_PHASES[i.detail?.phase]} · {i.detail?.address}</span><Status map={CREW_INV_STATUS} value={i.status} /></div>
             {i.status === 'paid' && <div className="small good">Paid {fmtDate(dayISO(i.paid_at))}</div>}
           </button>))}
       </section>
       {open && (
         <Modal title={`Invoice ${open.number}`} onClose={() => setOpen(null)} footer={open.status === 'pending_confirm' ? <button className="btn good" disabled={busy || name.trim().length < 2} onClick={confirm}>Confirm and sign</button> : null}>
-          <p className="muted" style={{ margin: 0 }}>WO-{open.detail?.work_order} {CREW_PHASES[open.detail?.phase]} · {open.detail?.address}</p>
+          <p className="muted" style={{ margin: 0 }}>WO-{open.detail?.work_order} {WO_PHASES[open.detail?.phase]} · {open.detail?.address}</p>
           <InvoiceDetail i={open} />
           {open.status === 'pending_confirm' ? <>
             <div className="callout"><strong>Lien waiver for this payment</strong><div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{data.co?.waiver_text || 'By confirming, you agree this invoice is correct for the work described.'}</div></div>

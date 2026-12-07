@@ -7,7 +7,7 @@ import { FormModal, History, Loading, Status } from '../../components/forms'
 import { BackLink, Field, Icon, Modal, askConfirm, useToast } from '../../components/ui'
 import { useSession } from '../../lib/session'
 import { preparePhoto } from '../../lib/photo'
-import { CREW_PHASES, WO_STATUS } from '../../lib/constants'
+import { WO_PHASES, WO_STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, money2, todayISO } from '../../lib/format'
 import { PayBreakdown } from '../WorkOrderDetail'
 
@@ -47,7 +47,7 @@ export function CrewWorkOrder() {
       toast(r === 'expired' ? 'The time to answer ran out. The office has been told.' : action === 'accept' ? 'Accepted' : action === 'decline' ? 'Declined' : 'Date sent to the office', r === 'expired' ? 'bad' : undefined); done()
     } catch (e) { toast(e.message, 'bad') } finally { setBusy(false) }
   }
-  const accept = async () => { if (await askConfirm({ title: 'Accept this work order?', message: `You agree to do this ${CREW_PHASES[w.phase].toLowerCase()} for ${money2(w.total_amount)} under your master agreement${w.target_start ? `, starting ${fmtDate(w.target_start)}` : ''}.`, confirmLabel: 'Accept' })) respond('accept') }
+  const accept = async () => { if (await askConfirm({ title: 'Accept this work order?', message: `You agree to do this ${WO_PHASES[w.phase].toLowerCase()} for ${money2(w.total_amount)} under your master agreement${w.target_start ? `, starting ${fmtDate(w.target_start)}` : ''}.`, confirmLabel: 'Accept' })) respond('accept') }
   // Ticks are saved one after another, in the order tapped, so a slow connection can't save an older state last.
   const tickItem = (i, v) => {
     const next = (latest.current || checks).map((c, k) => (k === i ? v : c)); latest.current = next; setChecks(next)
@@ -65,7 +65,7 @@ export function CrewWorkOrder() {
   return (
     <>
       <div><BackLink to="/crew">Work</BackLink>
-        <div className="row between"><h1>{CREW_PHASES[w.phase]}</h1><Status map={WO_STATUS} value={st} /></div>
+        <div className="row between"><h1>{WO_PHASES[w.phase]}</h1><Status map={WO_STATUS} value={st} /></div>
         <p className="muted" style={{ margin: 0 }}>WO-{w.number}{w.revision > 1 && `, revision ${w.revision}`} · {w.builder_name}</p></div>
 
       {st === 'sent' && <div className="card stack">

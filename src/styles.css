@@ -293,6 +293,9 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); } .dot.bad { background: var(--bad); } .dot.warn { background: #B45309; } .dot.info { background: var(--blue); }
 .count { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: inline-grid; place-items: center; font-size: 12.5px; color: #fff; background: #5A667B; font-variant-numeric: tabular-nums; }
 .count.bad { background: var(--bad); } .count.warn { background: #B45309; } .count.info { background: var(--blue); }
+.sitemap { border-radius: 10px; border: 1px solid var(--line); z-index: 0; } .sitemap a { cursor: pointer; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 10px; }
+.offer { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .jobcards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .jobcard { display: grid; gap: 6px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--line-strong); color: var(--ink); box-shadow: var(--shadow-card); min-width: 0; }
 .jobcard:hover { text-decoration: none; border-color: var(--blue); }

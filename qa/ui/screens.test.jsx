@@ -119,7 +119,7 @@ describe('owner', () => {
     fireEvent.change(dlg.querySelector('input'), { target: { value: 'Lone Star Builders' } })
     fireEvent.click([...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Add customer'))
     await waitFor(() => expect(v.container.querySelector('h1')?.textContent).toBe('Lone Star Builders'), { timeout: 8000 })   // lands on the new customer's own page
-    await v.check(['Active jobs', 'No jobs for this customer yet', 'Contacts']); v.done()
+    await v.check(['Active jobs', 'Nothing for this customer yet', 'Contacts']); v.done()
     await admin("delete from customers where name = 'Lone Star Builders'")
   })
 })
@@ -204,8 +204,11 @@ describe('sample data, clicked through', () => {
     // a customer's own page lists every one of their jobs, and the lists filter by customer
     const [bb] = await admin("select c.id from customers c where c.name = 'Bluebonnet Homes' and c.company_id = (select company_id from profiles where email = 'sampleowner@sample.test') and exists (select 1 from jobs j where j.customer_id = c.id and j.name = 'Lot 9 Cedar Ridge')")
     const cv = await open('sampleowner', `/customers/${bb.id}`)
-    await cv.check(['Bluebonnet Homes', 'Production builder. Pays net 10 from invoice.', 'Lot 14 Sage Meadow', 'Lot 9 Cedar Ridge', '709 Cedar Ridge Ct, Prosper', 'Bo Builder', 'Estimates and proposals'], ['Harlan Ranch custom', 'Lot 3 Preston Trails'])
-    expect(cv.container.querySelectorAll('.jobcard').length).toBe(6); expect(cv.container.querySelector('.jobcard').getAttribute('href')).toMatch(/^\/jobs\//); cv.done(); cleanup()
+    await cv.check(['Bluebonnet Homes', 'Production builder. Pays net 10 from invoice.', 'Lot 14 Sage Meadow', 'Lot 9 Cedar Ridge', '709 Cedar Ridge Ct, Prosper', 'Bo Builder', 'Active jobs', 'Closed out', 'Billed to date', 'Billed on active jobs', 'Left to bill, active jobs', 'Proposals pending', 'Open leads', 'Where the work is', 'Leads, estimates and jobs'], ['Harlan Ranch custom', 'Lot 3 Preston Trails'])
+    expect(cv.container.querySelectorAll('.jobcard').length).toBe(0)   // one list to open anything from, not tiles; contacts come first
+    expect(cv.container.textContent.indexOf('Bo Builder')).toBeLessThan(cv.container.textContent.indexOf('Active jobs'))
+    const jobRows = [...cv.container.querySelectorAll('tr.click')].filter((r) => r.textContent.startsWith('Job')); expect(jobRows.length).toBe(6); expect(jobRows[0].querySelector('a').getAttribute('href')).toMatch(/^\/jobs\//)
+    await cv.tab('Estimates 0'.replace('0', String([...cv.container.querySelectorAll('.seg button')].find((x) => x.textContent.startsWith('Estimates')).textContent.split(' ')[1])), [], ['709 Cedar Ridge Ct']); cv.done(); cleanup()
     const jv = await open('sampleowner', `/jobs?customer=${bb.id}`); await jv.check(['Lot 9 Cedar Ridge', 'All subdivisions'], ['Harlan Ranch custom'])
     fireEvent.change(jv.container.querySelector('.filters input[type=search]'), { target: { value: 'cedar' } }); await jv.check(['Lot 7 Cedar Ridge', 'Lot 9 Cedar Ridge', '2 of '], ['Lot 14 Sage Meadow']); jv.done(); cleanup()
     const ev = await open('sampleowner', '/estimates'); await ev.check(['Lot 40 Sage Meadow', 'Harlan Ranch custom', 'All plans'])
@@ -406,6 +409,29 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     v = await open('lead1', '/crew'); await shows(v, 'Inspections assigned to you'); await v.check(['Post-work inspection: Lot 14 Sage Meadow', 'pays $150.00', 'Walk it and sign off'])
     click(v.container, 'Walk it and sign off'); const m = await dialog(); expect(m.textContent).toContain('Signing off releases this work to be paid'); expect([...m.querySelectorAll('button')].find((b) => b.textContent === 'Sign off').disabled).toBe(true); v.done()
     await admin('delete from work_inspections where id = $1', [i.id])
+  })
+  it('open work order: the office offers it from the job, two crews answer, the office awards one', async () => {
+    let v = await open('owner', `/jobs/${ID.job}?tab=schedule`); await shows(v, 'Open work orders')
+    click(v.container, 'Offer work'); let d = await dialog(); expect(d.textContent).toContain('The customer and address carry over')
+    expect([...d.querySelectorAll('button')].find((b) => b.textContent === 'Send the offer').disabled).toBe(true)
+    fireEvent.change(d.querySelector('input[placeholder="0.00"]'), { target: { value: '450' } }); fireEvent.change(d.querySelector('input[placeholder="Hang 6 ceiling fans"]'), { target: { value: 'Hang 2 fans' } })
+    click(d, 'Send the offer'); await shows(v, 'Hang 2 fans'); await v.check(['Flat $450.00', 'No answer yet', 'Stays open until you award or withdraw it'], ['Award']); v.done(); cleanup()
+    for (const who of ['lead1', 'lead2']) {
+      v = await open(who, '/crew'); await shows(v, 'Open work you can take'); await v.check(['Hang 2 fans', '$450.00', 'Flat amount'])
+      click(v.container, 'Accept'); d = await dialog(); expect(d.textContent).toContain('Accepting doesn’t make it yours yet')
+      fireEvent.change(d.querySelector('input[type="datetime-local"]'), { target: { value: '2030-03-04T07:30' } }); click(d, 'Accept for $450.00')
+      await shows(v, 'You accepted, starting'); await v.check(['Take it back', 'Change my start']); v.done(); cleanup()
+    }
+    v = await open('owner', `/jobs/${ID.job}?tab=schedule`); await shows(v, '2 accepted. Award it to one of them')
+    const row = [...v.container.querySelectorAll('.offer tr')].find((r) => r.textContent.includes('Rough Riders')); click(row, 'Award')
+    d = await dialog(); expect(d.textContent).toContain('anyone else who accepted is told it went to someone else'); click(d, 'Award')
+    await shows(v, 'Open the work order'); await v.check(['Awarded', 'Other work'], ['Withdraw']); v.done(); cleanup()
+    const [w] = await admin("select w.id, w.status, w.total_amount::float as pay, c.name from work_orders w join crews c on c.id = w.crew_id where w.phase = 'other'")
+    expect({ status: w.status, pay: w.pay, name: w.name }).toEqual({ status: 'scheduled', pay: 450, name: 'Rough Riders' })
+    await see('lead1', `/crew/work-orders/${w.id}`, ['Other work', 'Hang 2 fans', '$450.00'])
+    await see('owner', `/work-orders/${w.id}`, ['Other work', 'Flat amount for this work', '$450.00'])
+    await see('lead2', '/crew', [], ['Open work you can take'])
+    await admin('delete from wo_offers'); await admin('delete from work_orders where id = $1', [w.id])
   })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')

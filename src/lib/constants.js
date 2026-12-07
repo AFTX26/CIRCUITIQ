@@ -9,6 +9,8 @@ export const ROLES = {
 export const OFFICE = ['owner', 'estimator', 'pm', 'scheduler', 'accounting']
 export const PHASES = { rough: 'Rough-in', trim: 'Trim', service: 'Service', other: 'Other' }
 export const CREW_PHASES = { rough: 'Rough-in', trim: 'Trim' }
+// What a work order is for. Rough-in and trim pay by the square foot from the rate table; other work pays a flat amount.
+export const WO_PHASES = { ...CREW_PHASES, other: 'Other work' }
 
 export const WO_STATUS = {
   draft: ['Draft', '#5A667B'], sent: ['Sent', '#1F6FEB'], accepted: ['Accepted', '#0E7C86'], date_proposed: ['Date proposed', '#B45309'],

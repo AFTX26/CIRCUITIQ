@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormModal, Loading, Status, cell } from '../components/forms'
-import { CopyLink, Icon, Modal, Pill, askConfirm, useToast } from '../components/ui'
+import { CopyLink, Field, Icon, Modal, Pill, askConfirm, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
-import { CREW_PHASES, EST_STATUS, WO_STATUS } from '../lib/constants'
-import { fmtDate, money2, todayISO } from '../lib/format'
+import { CREW_PHASES, EST_STATUS, WO_PHASES, WO_STATUS } from '../lib/constants'
+import { fmtDate, fmtDateTime, money2, todayISO } from '../lib/format'
 import { BLANKS, blanksLeft, fillContract } from '../lib/contracts'
 
 // ---------- Estimate ----------
@@ -127,6 +127,7 @@ export function JobSchedule({ j, data, reload, go }) {
     ...['rough', 'trim'].map((ph) => { const p = data.phases.find((k) => k.phase === ph); return { label: CREW_PHASES[ph],
       bars: wos.filter((w) => w.phase === ph && (w.scheduled_start || w.target_start)).map((w) => ({ a: day(w.scheduled_start || w.target_start), b: day(w.scheduled_end || w.target_end || w.scheduled_start || w.target_start), color: WO_STATUS[w.status][1], soft: !w.scheduled_start, title: `WO-${w.number} ${crewName[w.crew_id] || ''}: ${WO_STATUS[w.status][0]}` })),
       dots: p ? [p.ready && p.ready_at ? { d: day(p.ready_at), color: '#16803C', title: `Ready ${fmtDate(p.ready_at)}` } : !p.ready && p.expected_ready ? { d: day(p.expected_ready), color: '#B45309', title: `Expected ready ${fmtDate(p.expected_ready)}`, hollow: true } : null].filter(Boolean) : [] } }),
+    ...(wos.some((w) => w.phase === 'other') ? [{ label: 'Other work', dots: [], bars: wos.filter((w) => w.phase === 'other' && (w.scheduled_start || w.target_start)).map((w) => ({ a: day(w.scheduled_start || w.target_start), b: day(w.scheduled_end || w.target_end || w.scheduled_start || w.target_start), color: WO_STATUS[w.status][1], soft: !w.scheduled_start, title: `WO-${w.number} ${crewName[w.crew_id] || ''}: ${WO_STATUS[w.status][0]}` })) }] : []),
     { label: 'Inspections', bars: [], dots: x.insp.filter((i) => i.scheduled_for || i.result_on).map((i) => ({ d: day(i.result_on || i.scheduled_for), color: RES[i.result][1], title: `${KINDS[i.kind]} inspection: ${RES[i.result][0]}` })) },
     { label: 'In-house', bars: [], dots: x.items.map((i) => ({ d: day(i.work_date), color: i.done ? '#16803C' : '#1F6FEB', title: `${who[i.employee_id] || 'Employee'}: ${i.task || 'on site'}` })) },
   ]
@@ -161,6 +162,7 @@ export function JobSchedule({ j, data, reload, go }) {
             </> : <><p className="small muted" style={{ margin: 0 }}>No work order yet.</p>{can && <div><button className="btn small" onClick={() => go('overview')}>Create it on the Overview tab</button></div>}</>}
           </div>) })}
       </div>
+      <Offers j={j} crews={data.crews} can={can} onChange={bump} />
       <Crud title="Inspections" table="inspections" where={(b) => b.eq('job_id', j.id)} order="scheduled_for" asc noun="inspection" canWrite={can} base={{ job_id: j.id }} onChange={bump} empty="No inspections scheduled."
         fields={[{ key: 'kind', label: 'Inspection', type: 'select', required: true, options: KINDS, default: 'rough' }, { key: 'scheduled_for', label: 'Scheduled for', type: 'date' }, { key: 'result', label: 'Result', type: 'select', required: true, options: RES, default: 'pending' }, { key: 'result_on', label: 'Result date', type: 'date' }]}
         columns={[{ label: 'Inspection', render: (r) => KINDS[r.kind] }, { label: 'Scheduled', render: cell.date('scheduled_for') }, { label: 'Result', render: cell.pill('result', RES) }, { label: 'Result date', render: cell.date('result_on') }]} />
@@ -172,5 +174,77 @@ export function JobSchedule({ j, data, reload, go }) {
         onSave={async (v) => { await rpc('wo_schedule', { p_id: when.id, p_start: v.start, p_end: v.end || null }); bump() }}>
         <p className="muted small" style={{ margin: 0 }}>The crew is told the new dates.</p></FormModal>}
     </div>
+  )
+}
+
+// ---------- Open work orders ----------
+// Offer a piece of work on this job to several crews or individuals, watch the answers come in, and award it to one
+// who accepted. Awarding creates the work order, scheduled with the winner. (Database: migration 0023.)
+const OFFER_STATUS = { open: ['Open', '#B45309'], awarded: ['Awarded', '#16803C'], withdrawn: ['Withdrawn', '#5A667B'] }
+export function Offers({ j, crews, can, onChange }) {
+  const toast = useToast(); const [tick, setTick] = useState(0); const [add, setAdd] = useState(false)
+  const { data, loading, error } = useLoad(() => rpc('wo_offer_list', { p_job: j.id }), [j.id, tick])
+  const done = () => { setTick((t) => t + 1); onChange?.() }
+  const award = async (o, c) => {
+    if (!(await askConfirm({ title: `Award to ${c.crew}?`, message: `${o.title} goes to ${c.crew} for ${money2(c.pay)}, starting ${fmtDateTime(c.start_at)}. The work order is created and put on their schedule, and anyone else who accepted is told it went to someone else.`, confirmLabel: 'Award' }))) return
+    if (await act(toast, () => rpc('wo_offer_award', { p_offer: o.id, p_crew: c.crew_id }), `Awarded to ${c.crew}`)) done()
+  }
+  const withdraw = async (o) => {
+    if (!(await askConfirm({ title: 'Withdraw this offer?', message: 'Nobody is awarded the work and it leaves everyone’s list.', confirmLabel: 'Withdraw', danger: true }))) return
+    if (await act(toast, () => rpc('wo_offer_withdraw', { p_offer: o.id }), 'Offer withdrawn')) done()
+  }
+  return (
+    <div className="card stack">
+      <div className="card-head"><h2>Open work orders</h2>{can && <button className="btn small" onClick={() => setAdd(true)}>{Icon.plus}Offer work</button>}</div>
+      {loading || error ? <Loading error={error} /> : !data.length ? <p className="muted small" style={{ margin: 0 }}>Offer a piece of work on this job to several crews or individuals at once. Each sees the pay and accepts or declines, and you pick who gets it.</p>
+        : data.map((o) => { const yes = o.crews.filter((c) => c.response === 'accepted').length, late = o.status === 'open' && o.deadline && new Date(o.deadline) < new Date(); return (
+          <div key={o.id} className="offer">
+            <div className="row between"><strong>{o.title}{o.phase !== 'other' && o.title !== WO_PHASES[o.phase] ? ` · ${WO_PHASES[o.phase]}` : ''}</strong><Status map={OFFER_STATUS} value={o.status} /></div>
+            <div className="small muted">{o.phase === 'other' ? `Flat ${money2(o.amount)}` : 'Paid by the square foot from the rate table'}{o.target_start ? ` · wanted ${fmtDate(o.target_start)}` : ''}{o.deadline ? <> · <span className={late ? 'bad' : ''}>answers due {fmtDateTime(o.deadline)}{late ? ' (passed)' : ''}</span></> : ''} · offered by {o.by}</div>
+            {o.scope && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{o.scope}</div>}
+            <div className="tbl-wrap"><table className="tbl compact">
+              <thead><tr><th>Offered to</th><th>Answer</th><th>Can start</th><th className="num">Pay</th><th /></tr></thead>
+              <tbody>{o.crews.map((c) => (
+                <tr key={c.crew_id}><td><strong>{c.crew}</strong>{c.note && <div className="small muted">{c.note}</div>}</td>
+                  <td>{c.response === 'accepted' ? <Pill color="#16803C">Accepted</Pill> : c.response === 'declined' ? <Pill color="#B42318">Declined</Pill> : <Pill>No answer yet</Pill>}</td>
+                  <td>{c.start_at ? fmtDateTime(c.start_at) : ''}</td><td className="num">{c.pay != null ? money2(c.pay) : ''}</td>
+                  <td className="num">{can && o.status === 'open' && c.response === 'accepted' && <button className="btn small primary" onClick={() => award(o, c)}>Award</button>}</td></tr>))}</tbody>
+            </table></div>
+            {o.status === 'open' && <div className="row between small"><span className="muted">{yes ? `${yes} accepted. Award it to one of them, or wait for the rest.` : 'Stays open until you award or withdraw it.'}</span>{can && <button className="link-btn" onClick={() => withdraw(o)}>Withdraw</button>}</div>}
+            {o.status === 'awarded' && o.work_order_id && <Link className="small" to={`/work-orders/${o.work_order_id}`}>Open the work order</Link>}
+          </div>) })}
+      {add && <OfferForm j={j} crews={crews} onClose={() => setAdd(false)} onDone={() => { setAdd(false); done() }} />}
+    </div>
+  )
+}
+
+function OfferForm({ j, crews, onClose, onDone }) {
+  const toast = useToast(); const [busy, setBusy] = useState(false)
+  const [v, setV] = useState({ phase: 'other', title: '', scope: '', amount: '', target_start: '', deadline: '', all: true, picked: [] })
+  const set = (k) => (e) => setV((o) => ({ ...o, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
+  const able = crews.filter((c) => c.status !== 'inactive' && (v.phase === 'other' || c.phases.includes(v.phase)))
+  const flat = v.phase === 'other', ok = (flat ? v.title.trim() && Number(v.amount) > 0 : true) && (v.all ? able.length > 0 : v.picked.some((id) => able.some((c) => c.id === id)))
+  const save = async () => {
+    setBusy(true)
+    const good = await act(toast, () => rpc('wo_offer_create', { p_job: j.id, p: { phase: v.phase, title: v.title, scope: v.scope, amount: flat ? Number(v.amount) : null, target_start: v.target_start || null, deadline: v.deadline ? new Date(v.deadline).toISOString() : null, crews: v.all ? [] : v.picked.filter((id) => able.some((c) => c.id === id)) } }), 'Offer sent')
+    setBusy(false); if (good) onDone()
+  }
+  return (
+    <Modal title="Offer work on this job" onClose={onClose} dirty={!!(v.title || v.scope)} footer={<button className="btn primary" disabled={busy || !ok} onClick={save}>Send the offer</button>}>
+      <p className="muted small" style={{ margin: 0 }}>{j.name}{j.address ? ` · ${[j.address, j.city].filter(Boolean).join(', ')}` : ''}. The customer and address carry over to the work order.</p>
+      <div className="form">
+        <Field label="Kind of work"><select className="input" value={v.phase} onChange={set('phase')}><option value="other">Other work, flat amount</option><option value="rough">Rough-in, by the square foot</option><option value="trim">Trim, by the square foot</option></select></Field>
+        {flat ? <Field label="Pays"><input className="input num" inputMode="decimal" value={v.amount} onChange={set('amount')} placeholder="0.00" /></Field>
+          : <Field label="Pays"><div className="small muted" style={{ paddingTop: 8 }}>{Number(j.sqft_under_roof).toLocaleString()} sq ft × each one’s rate, or the company bracket</div></Field>}
+        <Field label={flat ? 'What the work is' : 'Title'} hint={flat ? '' : 'optional'} span2><input className="input" value={v.title} onChange={set('title')} placeholder={flat ? 'Hang 6 ceiling fans' : WO_PHASES[v.phase]} /></Field>
+        <Field label="Scope and notes" span2><textarea className="input" rows={3} value={v.scope} onChange={set('scope')} /></Field>
+        <Field label="Start wanted"><input className="input" type="date" value={v.target_start} onChange={set('target_start')} /></Field>
+        <Field label="Answers due by" hint="you are alerted if nobody is awarded by then"><input className="input" type="datetime-local" value={v.deadline} onChange={set('deadline')} /></Field>
+      </div>
+      <fieldset className="stack gap-s" style={{ border: 0, padding: 0, margin: 0 }}><legend className="small" style={{ fontWeight: 600 }}>Offer it to</legend>
+        <label className="check"><input type="checkbox" checked={v.all} onChange={set('all')} />Everyone who does this work ({able.length})</label>
+        {!v.all && (able.length ? able.map((c) => <label className="check" key={c.id}><input type="checkbox" checked={v.picked.includes(c.id)} onChange={(e) => setV((o) => ({ ...o, picked: e.target.checked ? [...o.picked, c.id] : o.picked.filter((x) => x !== c.id) }))} />{c.name}</label>) : <p className="muted small" style={{ margin: 0 }}>No crew or individual does this kind of work yet.</p>)}
+      </fieldset>
+    </Modal>
   )
 }

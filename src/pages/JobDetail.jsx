@@ -8,7 +8,7 @@ import { BackLink, CopyLink, Icon, Pill, askConfirm, askText, useToast } from '.
 import { useSession } from '../lib/session'
 import { DoneForm, Walkthrough } from './Walkthrough'
 import { Contracts, JobEstimate, JobSchedule } from './JobWork'
-import { CO_STATUS, CREW_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
+import { CO_STATUS, CREW_PHASES, WO_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, fmtSize, money2 } from '../lib/format'
 import { jobFields, sqftFields } from './Jobs'
 
@@ -164,7 +164,7 @@ function Costs({ j }) {
 
 function Permits({ j, wos }) {
   const s = useSession(); const can = s.is('owner', 'pm', 'scheduler')
-  const woOpts = (wos || []).filter((w) => w.status !== 'void').map((w) => [w.id, `WO-${w.number} ${CREW_PHASES[w.phase]}`]); const woName = Object.fromEntries(woOpts)
+  const woOpts = (wos || []).filter((w) => w.status !== 'void').map((w) => [w.id, `WO-${w.number} ${WO_PHASES[w.phase]}`]); const woName = Object.fromEntries(woOpts)
   const PST = { not_applied: 'Not applied', applied: 'Applied', issued: 'Issued', closed: 'Closed' }
   const KINDS = { underground: 'Underground', rough: 'Rough', service: 'Service', trim: 'Trim', final: 'Final', other: 'Other' }
   const RES = { pending: ['Pending', '#5A667B'], passed: ['Passed', '#16803C'], failed: ['Failed', '#B42318'] }

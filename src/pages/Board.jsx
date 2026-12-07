@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { db, q, rpc, useLoad } from '../lib/db'
 import { Loading, PageHead, Status } from '../components/forms'
 import { Icon } from '../components/ui'
-import { CREW_PHASES, WO_STATUS } from '../lib/constants'
+import { CREW_PHASES, WO_PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, todayISO } from '../lib/format'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -45,7 +45,7 @@ export function Board() {
       </PageHead>
       {groups.length > 0 && <div className="grid3">{groups.map(([title, list, note]) => (
         <div className="card" key={title}><h3 style={{ marginBottom: 8 }}>{title} <span className="muted">{list.length}</span></h3>
-          {list.map((w) => <Link key={w.id} to={`/work-orders/${w.id}`} className="wo-chip" style={{ '--c': WO_STATUS[w.status][1], whiteSpace: 'normal' }}>WO-{w.number} {CREW_PHASES[w.phase]} · {w.address || w.job_name}<div style={{ fontWeight: 400 }}>{crewName[w.crew_id]} · {note(w)}</div></Link>)}
+          {list.map((w) => <Link key={w.id} to={`/work-orders/${w.id}`} className="wo-chip" style={{ '--c': WO_STATUS[w.status][1], whiteSpace: 'normal' }}>WO-{w.number} {WO_PHASES[w.phase]} · {w.address || w.job_name}<div style={{ fontWeight: 400 }}>{crewName[w.crew_id]} · {note(w)}</div></Link>)}
         </div>))}</div>}
       <div className="board" style={{ '--days': 14 }}>
         <div className="b-row b-head"><div className="b-name">Crew</div>{days.map((d) => <div key={iso(d)} className={`b-cell ${iso(d) === today ? 'today' : ''}`}>{d.toLocaleDateString('en-US', { weekday: 'short' })}<br />{d.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })}</div>)}</div>
@@ -53,7 +53,7 @@ export function Board() {
           <div className="b-row" key={c.id}>
             <div className="b-name"><Link to={`/crews/${c.id}`}>{c.name}</Link>{c.status === 'onboarding' && <div className="small warn">Onboarding</div>}</div>
             {days.map((d) => { const k = iso(d); const here = sched.filter((w) => w.crew_id === c.id && w.scheduled_start <= k && (w.scheduled_end || w.scheduled_start) >= k)
-              return <div key={k} className={`b-cell ${k === today ? 'today' : ''} ${[0, 6].includes(d.getDay()) ? 'wkend' : ''}`}>{here.map((w) => <Link key={w.id} to={`/work-orders/${w.id}`} className="wo-chip" style={{ '--c': WO_STATUS[w.status][1] }} title={`WO-${w.number} ${w.address}`}>{CREW_PHASES[w.phase]} · {w.address || w.job_name}</Link>)}</div> })}
+              return <div key={k} className={`b-cell ${k === today ? 'today' : ''} ${[0, 6].includes(d.getDay()) ? 'wkend' : ''}`}>{here.map((w) => <Link key={w.id} to={`/work-orders/${w.id}`} className="wo-chip" style={{ '--c': WO_STATUS[w.status][1] }} title={`WO-${w.number} ${w.address}`}>{WO_PHASES[w.phase]} · {w.address || w.job_name}</Link>)}</div> })}
           </div>
         ))}
         {!data.crews.length && <div className="empty">Add crews under Crews to see them here.</div>}

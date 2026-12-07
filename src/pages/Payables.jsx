@@ -5,7 +5,7 @@ import { db, q, rpc, useLoad, act } from '../lib/db'
 import { FormModal, Loading, PageHead, Status, Tabs } from '../components/forms'
 import { Empty, Icon, Modal, Pill, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
-import { CREW_INV_STATUS, CREW_PHASES } from '../lib/constants'
+import { CREW_INV_STATUS, WO_PHASES } from '../lib/constants'
 import { fmtDate, fmtDateTime, money2, todayISO } from '../lib/format'
 
 export function InvoiceDetail({ i }) {
@@ -57,7 +57,7 @@ export function Payables() {
         {!rows.length ? <Empty>No crew invoices here. One is created each time a completed work order is approved.</Empty> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Invoice</th><th>Crew</th><th>Work order</th><th>Status</th><th>Lien waiver</th><th className="num">Amount</th></tr></thead>
             <tbody>{rows.map((i) => <tr key={i.id} className="click" onClick={() => setDlg({ invoice: i })}><td><strong>{i.number}</strong>{i.kind === 'holdback' && <span className="muted small"> · holdback</span>}</td><td>{crew[i.crew_id]}</td>
-              <td>WO-{i.detail?.work_order} {CREW_PHASES[i.detail?.phase]} · {i.detail?.address}</td><td><Status map={CREW_INV_STATUS} value={i.status} /></td><td>{i.waiver_signed_at ? `Signed by ${i.waiver_name}` : '—'}</td><td className="num">{money2(i.amount)}</td></tr>)}</tbody></table></div>
+              <td>WO-{i.detail?.work_order} {WO_PHASES[i.detail?.phase]} · {i.detail?.address}</td><td><Status map={CREW_INV_STATUS} value={i.status} /></td><td>{i.waiver_signed_at ? `Signed by ${i.waiver_name}` : '—'}</td><td className="num">{money2(i.amount)}</td></tr>)}</tbody></table></div>
         )}</>}
       {tab === 'runs' && (!data.runs.length ? <Empty>No payment runs yet. A run gathers every confirmed invoice from a compliant crew.</Empty> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Run</th><th>Pay date</th><th>Status</th><th>Paid by</th><th className="num">Total</th></tr></thead>
