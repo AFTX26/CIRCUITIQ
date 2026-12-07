@@ -371,6 +371,7 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 
 /* ---------- walkthrough ---------- */
 .walk { display: grid; gap: 10px; min-width: 0; }
+.page:has(.walk) { max-width: none; }   /* a plan wants every inch of a big monitor */
 .walk.full { position: fixed; inset: 0; z-index: 80; background: var(--bg); padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); overflow-y: auto; align-content: start; }
 .walk-bar, .walk-modes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .walk-bar .job { font-size: 16px; } .walk-bar select.input { width: auto; max-width: 220px; }
 .pager { display: inline-flex; align-items: center; gap: 4px; } .walk-modes .hint { flex: 1 1 200px; min-width: 0; }
