@@ -140,6 +140,19 @@ export function Crud({ table, select = '*', where, order = 'created_at', asc = f
 export function Tabs({ tabs, value, onChange }) {
   return <div className="tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={k === value} className={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}</div>
 }
+// The search-and-filter row above a list. Children are the pickers; `count` says how many rows are showing.
+export function Filters({ search, onSearch, placeholder = 'Search', count, children }) {
+  return (
+    <div className="filters">
+      <label className="search">{Icon.search}<input className="input" type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>
+      {children}{count != null && <span className="small muted count-note">{count}</span>}
+    </div>
+  )
+}
+export function Pick({ label, value, onChange, options, all }) {
+  return <select className="input" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}><option value="">{all}</option>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+}
+export const matches = (text, ...fields) => { const t = text.trim().toLowerCase(); return !t || fields.some((f) => String(f ?? '').toLowerCase().includes(t)) }
 export function Loading({ error }) { return error ? <div className="callout bad">{error}</div> : <p className="muted">Loading…</p> }
 export function Status({ map, value }) { const m = map[value]; return m ? <Pill color={m[1]}>{m[0]}</Pill> : <Pill>{value}</Pill> }
 export function PageHead({ title, sub, children }) {
@@ -147,7 +160,7 @@ export function PageHead({ title, sub, children }) {
 }
 
 // Activity history for a record (work order timeline, job notes...).
-const WORDS = {
+export const WORDS = {
   created: 'Created', sent: 'Sent to the crew', accepted: 'Accepted by the crew', declined: 'Declined by the crew', expired: 'No answer in time', date_proposed: 'Crew proposed another date',
   date_confirmed: 'Proposed date confirmed', date_not_confirmed: 'Proposed date not confirmed', scheduled: 'Scheduled', reassigned: 'Reassigned to another crew', voided: 'Voided',
   completed: 'Marked complete by the crew', rework: 'Sent back for rework', approved: 'Approved', adder_added: 'Adder added', adder_requested: 'Extra requested by the crew',

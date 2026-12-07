@@ -117,6 +117,9 @@ export function OfficeShell({ children }) {
   const items = NAV.filter((n) => n[0] === 'sect' || n[3].includes(s.role))
   // drop section labels with nothing under them
   const shown = items.filter((n, i) => n[0] !== 'sect' || (items[i + 1] && items[i + 1][0] !== 'sect'))
+  // Phones get a tab bar: the four places this role goes most, and More for the rest (the same menu as the rail).
+  const quick = ['/', '/jobs', '/work-orders', '/leads', '/customers', '/estimates'].map((to) => items.find((n) => n[0] === to)).filter(Boolean).slice(0, 4)
+  const short = { '/': 'Home', '/work-orders': 'Work' }
   return (
     <div className="shell">
       {open && <div className="rail-scrim" onClick={() => setOpen(false)} />}
@@ -134,6 +137,10 @@ export function OfficeShell({ children }) {
         </header>
         <main className="page">{children}</main>
       </div>
+      <nav className="tabbar office-tabs" aria-label="Quick">
+        <div>{quick.map((n) => <NavLink key={n[0]} to={n[0]} end={n[0] === '/'}>{n[2]}{short[n[0]] || n[1]}</NavLink>)}
+          <button type="button" className={open ? 'active' : ''} onClick={() => setOpen(true)}>{Icon.menu}More</button></div>
+      </nav>
     </div>
   )
 }

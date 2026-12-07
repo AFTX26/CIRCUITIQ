@@ -1,4 +1,4 @@
-/* global location, sessionStorage, fetch */
+/* global location */
 // Browser stand-in for src/lib/supabase.js, used only by qa/visual (never in a real build): every database call is
 // recorded as a chain of method calls and replayed by qa/visual/server.mjs against the local test database, as the
 // person named in ?as=<email> (kept in sessionStorage). Lets a real browser render every screen with real data.

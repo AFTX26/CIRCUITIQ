@@ -53,9 +53,11 @@ async function open(who, route) {
 const see = async (who, route, has, hasNot) => { const v = await open(who, route); await v.check(has, hasNot); v.done() }
 
 describe('owner', () => {
-  it('dashboard', () => see('owner', '/', ['Backlog', 'Receivables', 'Crew pay due', 'Over budget', 'Bluebonnet Homes']))
+  it('dashboard', () => see('owner', '/', ['Billed this month', 'Collected this month', 'Left to bill', 'New leads, 30 days', 'Waiting on you', 'Active jobs', 'From the field', 'Sales pipeline', 'By customer', 'Money snapshot', 'Over budget', 'Bluebonnet Homes']))
   it('sales', async () => {
-    await see('owner', '/leads', ['Lot 14 Sage Meadow', 'Won'])
+    const lv = await open('owner', '/leads'); await lv.check(['Open leads', 'Pipeline value', 'Follow-ups due', 'Proposals out'], ['Lot 14 Sage Meadow'])   // won leads are tucked away until asked for
+    fireEvent.click(lv.container.querySelector('.filters input[type=checkbox]')); await lv.check(['Lot 14 Sage Meadow', 'Won'])
+    fireEvent.click([...lv.container.querySelectorAll('.seg button')].find((b) => b.textContent === 'List')); await lv.check(['Lot 14 Sage Meadow', 'Stage', 'Follow up']); lv.done(); cleanup()
     await see('owner', '/customers', ['Bluebonnet Homes'])
     await see('owner', '/estimates', ['Lot 14 Sage Meadow', '$2,216.94', 'Accepted'])
     const v = await open('owner', `/estimates/${ID.est}`)
@@ -114,16 +116,16 @@ describe('owner', () => {
     fireEvent.click([...v.container.querySelectorAll('button')].find((b) => b.textContent.includes('Add customer')))
     const dlg = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
     fireEvent.change(dlg.querySelector('input'), { target: { value: 'Lone Star Builders' } })
-    fireEvent.click([...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Save'))
-    await waitFor(() => expect(v.container.textContent).toContain('Lone Star Builders'), { timeout: 8000 })
-    await v.check(); v.done()
+    fireEvent.click([...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Add customer'))
+    await waitFor(() => expect(v.container.querySelector('h1')?.textContent).toBe('Lone Star Builders'), { timeout: 8000 })   // lands on the new customer's own page
+    await v.check(['Active jobs', 'No jobs for this customer yet', 'Contacts']); v.done()
     await admin("delete from customers where name = 'Lone Star Builders'")
   })
 })
 
 describe('other office roles see less', () => {
   it('scheduler: work orders and what they pay, but no contract amounts, crew invoices or rates', async () => {
-    await see('sched', '/', ['Waiting for approval'], ['Backlog', 'Receivables', 'Crew pay due'])
+    await see('sched', '/', ['Waiting on you', 'Active jobs', 'From the field'], ['Left to bill', 'Billed this month', 'Money snapshot', 'Crew pay due', 'Receivables'])
     await see('sched', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'WO-1 · Rough Riders', 'House is ready for rough-in'], ['$2,716.94', 'Contract', 'Costs', 'Billing'])
     await see('sched', `/work-orders/${ID.wo}`, ['WO-1 Rough-in', '$1,300.00'], ['Crew invoice', 'Adder', 'Backcharge$'])
     await see('sched', '/work-orders?status=all', ['WO-1', '$1,300.00'])
@@ -132,7 +134,7 @@ describe('other office roles see less', () => {
     await see('sched', '/settings', ['Not available'])
   })
   it('estimator: sales only', async () => {
-    await see('est', '/', ['Leads in the pipeline'], ['Receivables', 'Crew pay due', 'Waiting for approval'])
+    await see('est', '/', ['Sales pipeline', 'New leads, 30 days', 'Win rate this year'], ['Billed this month', 'Money snapshot', 'Receivables', 'Crew pay due', 'waiting for your approval', 'WO-'])
     await see('est', `/estimates/${ID.est}`, ['$2,216.94'])
     await see('est', '/work-orders', ['Not available'])
     await see('est', '/payables', ['Not available'])
@@ -165,7 +167,7 @@ describe('crew lead', () => {
 describe('field employee', () => {
   it('schedule, time and job, with no money anywhere', async () => {
     await see('emp', '/field', ['Hi Manny', 'Clock in', 'J-1 Lot 14 Sage Meadow', 'Set meter can'], ['$'])
-    await see('emp', '/field/time', ['My time', '8.00 h', 'Approved'], ['$'])
+    await see('emp', '/field/time', ['My time', '7.00', 'Approved'], ['$'])
     await see('emp', `/field/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'Set meter can and ground rods.', '2 ground rods'], ['$'])
     await see('emp', '/payables', ['Hi Manny'], ['Crew pay'])
   })
@@ -195,7 +197,16 @@ describe('sample data, clicked through', () => {
     await shows(v, 'Sample data is loaded:')
     await v.check(['8 houses and 4 crews', 'Remove sample data']); v.done(); cleanup()
 
-    await see('sampleowner', '/', ['You’re looking at sample data', 'Backlog', 'Receivables', 'Crew pay due', 'Bluebonnet Homes', 'Lone Star Custom Builders'])
+    await see('sampleowner', '/', ['You’re looking at sample data', 'Left to bill', 'Billed this month', 'Work complete, waiting for your approval', 'Crew pay confirmed and ready to pay', 'Bluebonnet Homes', 'Lone Star Custom Builders', 'Lot 31 Sage Meadow', 'Ready, no work order', 'Rough-in: Date proposed'])
+    // a customer's own page lists every one of their jobs, and the lists filter by customer
+    const [bb] = await admin("select c.id from customers c where c.name = 'Bluebonnet Homes' and c.company_id = (select company_id from profiles where email = 'sampleowner@sample.test') and exists (select 1 from jobs j where j.customer_id = c.id and j.name = 'Lot 9 Cedar Ridge')")
+    const cv = await open('sampleowner', `/customers/${bb.id}`)
+    await cv.check(['Bluebonnet Homes', 'Production builder. Pays net 10 from invoice.', 'Lot 14 Sage Meadow', 'Lot 9 Cedar Ridge', '709 Cedar Ridge Ct, Prosper', 'Bo Builder', 'Estimates and proposals'], ['Harlan Ranch custom', 'Lot 3 Preston Trails'])
+    expect(cv.container.querySelectorAll('.jobcard').length).toBe(6); expect(cv.container.querySelector('.jobcard').getAttribute('href')).toMatch(/^\/jobs\//); cv.done(); cleanup()
+    const jv = await open('sampleowner', `/jobs?customer=${bb.id}`); await jv.check(['Lot 9 Cedar Ridge', 'All subdivisions'], ['Harlan Ranch custom'])
+    fireEvent.change(jv.container.querySelector('.filters input[type=search]'), { target: { value: 'cedar' } }); await jv.check(['Lot 7 Cedar Ridge', 'Lot 9 Cedar Ridge', '2 of '], ['Lot 14 Sage Meadow']); jv.done(); cleanup()
+    const ev = await open('sampleowner', '/estimates'); await ev.check(['Lot 40 Sage Meadow', 'Harlan Ranch custom', 'All plans'])
+    fireEvent.change(ev.container.querySelector('select[aria-label=Status]'), { target: { value: 'sent' } }); await ev.check(['Lot 12 Preston Trails', '1 showing'], ['Lot 40 Sage Meadow', 'Harlan Ranch custom']); ev.done(); cleanup()
     await see('sampleowner', '/leads', ['Whitfield kitchen remodel and panel upgrade', 'Lot 12 Preston Trails'])
     await see('sampleowner', '/estimates', ['Lot 40 Sage Meadow', 'Draft', 'Sent', 'Accepted'])
     await see('sampleowner', '/jobs', ['Lot 14 Sage Meadow', 'Harlan Ranch custom', 'Lot 31 Sage Meadow', '4,590'])
