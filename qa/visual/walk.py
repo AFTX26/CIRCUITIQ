@@ -15,6 +15,16 @@ async def main():
         await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)
         box = await pg.locator('.sheet').bounding_box()
         at = lambda fx, fy: (box['x'] + box['width'] * fx, box['y'] + box['height'] * fy)
+        # takeoff: set the sheet's scale, trace the living area, put the square feet on the job
+        await pg.click('.walk-modes .seg button:has-text("Takeoff")'); await pg.select_option('select[aria-label="Sheet scale"]', index=3); await pg.wait_for_timeout(900)
+        for fx, fy in ((0.10, 0.12), (0.52, 0.12), (0.52, 0.55), (0.10, 0.55)):
+            await pg.mouse.click(*at(fx, fy)); await pg.wait_for_timeout(150)
+        assert await pg.locator('.sheet .vtx').count() == 4 and 'sq ft' in await pg.inner_text('.tkbar'), 'four corners traced, with a running area'
+        await pg.click('.tkbar button:has-text("Finish")'); await pg.wait_for_selector('.sheet .shapes polygon'); await pg.wait_for_timeout(500)
+        side = await pg.inner_text('.walk-side'); import re; m = re.search(r'Under roof\s*([\d,]+) sq ft', side); assert m and int(m.group(1).replace(',', '')) > 100 and 'Living:' in side, side
+        await pg.screenshot(path=f'{out}/takeoff.png')
+        await pg.click('.walk-side button:has-text("Put these on the job")'); await pg.wait_for_timeout(700)
+        await pg.click('.walk-modes .seg button:has-text("Layout")')
         await pg.click('.palette button[title="Add duplex receptacle"]')
         for fx, fy in ((0.12, 0.30), (0.30, 0.47), (0.40, 0.14)):
             await pg.mouse.click(*at(fx, fy)); await pg.wait_for_timeout(450)

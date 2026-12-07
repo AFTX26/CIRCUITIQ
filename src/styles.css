@@ -412,6 +412,10 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .kinds button span { font-size: 11px; color: var(--muted); line-height: 1.2; } .kinds button.on { background: var(--blue-50); border-color: var(--blue); border-top-color: var(--c); }
 .photo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .photo-row img { width: 120px; height: 90px; object-fit: cover; border-radius: 8px; cursor: zoom-in; }
 .noplan { text-align: center; padding: 34px 20px; }
+.shapes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .shapes polygon { fill-opacity: .22; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.shapes .run { fill: none; stroke: #B42318; stroke-width: 3; vector-effect: non-scaling-stroke; } .shapes .draft { fill: none; stroke: #111827; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.vtx { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #111827; border: 2px solid #fff; pointer-events: none; }
+.tkbar select.input { width: auto; } .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; } .counts li.total { font-weight: 700; border-bottom: 0; } .wrow.tk { cursor: default; } .wrow.tk .ph .sw { margin: 0; width: 18px; height: 18px; }
 .drawing { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 3px 9px; border-radius: 999px; background: rgba(17,24,39,.78); color: #fff; font-size: 12px; }
 .mark i.fin { background: #16803C; }
 .cogroup { display: grid; gap: 8px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); } .cogroup:last-child { border-bottom: 0; margin-bottom: 0; }
