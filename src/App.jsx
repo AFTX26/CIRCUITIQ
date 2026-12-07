@@ -37,6 +37,7 @@ const CrewCompliance = P(() => import('./pages/crew/CrewCompliance'), 'CrewCompl
 const FieldHome = P(() => import('./pages/field/Field'), 'FieldHome')
 const FieldTime = P(() => import('./pages/field/Field'), 'FieldTime')
 const FieldJob = P(() => import('./pages/field/Field'), 'FieldJob')
+const WalkPage = P(() => import('./pages/WalkPage'), 'WalkPage')
 
 const Wait = () => <div className="page"><p className="muted">Loading…</p></div>
 // A screen opened for one record starts fresh when the record in the address changes (no state carried from the last one).
@@ -112,6 +113,7 @@ function CrewApp() {
         <Routes>
           <Route path="/crew" element={<CrewHome />} />
           <Route path="/crew/work-orders/:id" element={<ById C={CrewWorkOrder} />} />
+          <Route path="/crew/work-orders/:id/walk" element={<ById C={WalkPage} />} />
           <Route path="/crew/pay" element={<CrewPay />} />
           <Route path="/crew/compliance" element={<CrewCompliance />} />
           <Route path="*" element={<Navigate to="/crew" replace />} />
@@ -130,6 +132,7 @@ function FieldApp() {
           <Route path="/field" element={<FieldHome />} />
           <Route path="/field/time" element={<FieldTime />} />
           <Route path="/field/jobs/:id" element={<ById C={FieldJob} />} />
+          <Route path="/field/jobs/:id/walk" element={<ById C={WalkPage} />} />
           <Route path="*" element={<Navigate to="/field" replace />} />
         </Routes>
       </Suspense>

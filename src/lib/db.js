@@ -59,3 +59,9 @@ export async function openFile(path) {
   window.open(data.signedUrl, '_blank', 'noopener')
 }
 export const removeFile = (path) => supabase.storage.from('files').remove([path])
+// A short-lived address for showing a stored file inside the app (a plan on the walkthrough screen, a photo).
+export async function fileUrl(path, seconds = 3600) {
+  const { data, error } = await supabase.storage.from('files').createSignedUrl(path, seconds)
+  if (error) throw new Error(friendly(error))
+  return data.signedUrl
+}

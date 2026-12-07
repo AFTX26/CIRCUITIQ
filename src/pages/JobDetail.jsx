@@ -1,18 +1,20 @@
 // One job. What shows depends on the role: the scheduler works readiness, work orders, permits and inspections;
 // money (contract, costs, billing) shows only to the roles that may see it.
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile, removeFile } from '../lib/db'
 import { Crud, FormModal, History, Loading, Status, Tabs, cell } from '../components/forms'
 import { BackLink, CopyLink, Icon, Pill, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
+import { DoneForm, Walkthrough } from './Walkthrough'
 import { CO_STATUS, CREW_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, fmtSize, money2 } from '../lib/format'
 import { jobFields, sqftFields } from './Jobs'
 
 export function JobDetail() {
   const { id } = useParams(); const s = useSession()
-  const [tab, setTab] = useState('overview'); const [tick, setTick] = useState(0)
+  const [sp] = useSearchParams()
+  const [tab, setTab] = useState(sp.get('tab') || 'overview'); const [tick, setTick] = useState(0)
   const money = s.is('owner', 'estimator', 'pm', 'accounting'); const seesWo = s.is('owner', 'pm', 'scheduler', 'accounting')
   const { data, loading, error, reload } = useLoad(async () => {
     const [dir, job, phases, wos, crews, customers, people] = await Promise.all([
@@ -29,7 +31,7 @@ export function JobDetail() {
   if (!data.dir) return <div className="empty"><h2>Job not found</h2></div>
   const j = { ...data.dir, ...(data.job || {}) }
   const tabs = [['overview', 'Overview'], s.is('owner', 'pm', 'accounting') && ['costs', 'Costs'], ['permits', 'Permits and inspections'],
-    s.is('owner', 'estimator', 'pm', 'accounting') && ['changes', 'Change orders'], s.is('owner', 'pm', 'accounting') && ['billing', 'Billing'], ['files', 'Files and field'], ['history', 'History']].filter(Boolean)
+    ['walk', 'Plans and walkthrough'], s.is('owner', 'estimator', 'pm', 'accounting') && ['changes', 'Change orders'], s.is('owner', 'pm', 'accounting') && ['billing', 'Billing'], ['files', 'Files and field'], ['history', 'History']].filter(Boolean)
   const bump = () => { reload(); setTick((t) => t + 1) }
   return (
     <div className="stack">
@@ -42,6 +44,7 @@ export function JobDetail() {
       {tab === 'overview' && <Overview j={j} data={data} reload={bump} />}
       {tab === 'costs' && <Costs j={j} />}
       {tab === 'permits' && <Permits j={j} wos={data.wos} />}
+      {tab === 'walk' && <Walkthrough jobId={j.id} />}
       {tab === 'changes' && <ChangeOrders j={j} reload={bump} />}
       {tab === 'billing' && <JobBilling j={j} />}
       {tab === 'files' && <Files j={j} />}
@@ -196,14 +199,55 @@ function ChangeOrders({ j, reload }) {
       <Crud title="Change orders" table="change_orders" where={(b) => b.eq('job_id', j.id)} order="number" asc noun="change order" canWrite={can} canDelete={false} base={{ job_id: j.id }} reloadKey={tick}
         fields={[{ key: 'title', label: 'Title', required: true, span2: true }, { key: 'amount', label: 'Amount', type: 'money', hint: 'negative for a credit' }, { key: 'description', label: 'What changes', type: 'textarea', rows: 4 }]}
         beforeSave={(v, row) => { if (row?.id && !['draft', 'sent'].includes(row.status)) throw new Error('This change order was decided; it can only be voided.'); return v }}
-        columns={[{ label: 'No.', render: (r) => `CO ${r.number}` }, { key: 'title', label: 'Title' }, { label: 'Amount', num: true, render: cell.money('amount') }, { label: 'Status', render: cell.pill('status', CO_STATUS) },
+        columns={[{ label: 'No.', render: (r) => `CO ${r.number}` }, { key: 'title', label: 'Title' }, { label: 'Amount', num: true, render: cell.money('amount') }, { label: 'Status', render: (r) => (r.status === 'approved' && r.completed_at ? <Pill color="#16803C">Complete</Pill> : cell.pill('status', CO_STATUS)(r)) },
           { label: 'Decided', render: (r) => (r.approved_at ? `${fmtDate(r.approved_at)} by ${r.approved_by_name}` : r.approved_by_name || '') }]}
         rowActions={(r) => can && <>
           {['draft', 'sent'].includes(r.status) && <button className="btn small" onClick={() => send(r)}>{Icon.send}{r.status === 'sent' ? 'New link' : 'Send for signature'}</button>}{' '}
           {['draft', 'sent'].includes(r.status) && s.is('owner', 'pm') && <button className="btn small" onClick={() => approve(r)}>Approve</button>}{' '}
           {r.status !== 'void' && s.is('owner', 'pm') && <button className="btn small ghost" onClick={() => voidIt(r)}>Void</button>}</>} />
+      <CoLines j={j} tick={tick} done={done} />
     </div>
   )
+}
+
+// Each change order item by item: what, where, the photo taken when it was asked for and, once the customer has
+// approved it, the photo of it finished. With every item photographed it is marked complete, and the completion
+// report (before and after, a link the customer can open) comes from here.
+function CoLines({ j, tick, done }) {
+  const s = useSession(); const toast = useToast(); const [fix, setFix] = useState(null); const [report, setReport] = useState(null)
+  const { data } = useLoad(async () => {
+    const cos = await q(db('change_orders').select('id, number, title, status, completed_at, completed_by_name').eq('job_id', j.id).in('status', ['draft', 'sent', 'approved']).order('number'))
+    const lines = cos.length ? await q(db('change_order_lines').select('*').in('change_order_id', cos.map((c) => c.id)).order('position')) : []
+    return cos.map((c) => ({ ...c, completed_by: c.completed_by_name, lines: lines.filter((l) => l.change_order_id === c.id)
+      .map((l) => ({ ...l, before: l.photo_thumb, after: l.done_thumb, after_path: l.done_path, done_by: l.done_name, mine: l.done_by === s.user?.id })) })).filter((c) => c.lines.length)
+  }, [j.id, tick])
+  if (!data?.length) return null
+  const office = s.is('owner', 'estimator', 'pm', 'scheduler')
+  const complete = async (c) => { if (await act(toast, () => rpc('change_order_complete', { p_id: c.id }), 'Change order closed out')) done() }
+  const reopen = async (c) => {
+    if (!(await askConfirm({ title: `Reopen change order ${c.number}?`, message: 'Its finished photos can be replaced again, and any completion report link stops working.', confirmLabel: 'Reopen' }))) return
+    if (await act(toast, () => rpc('change_order_reopen', { p_id: c.id }), 'Reopened')) { setReport(null); done() }
+  }
+  const makeReport = (c) => act(toast, async () => { const token = await rpc('change_order_report', { p_id: c.id }); setReport({ id: c.id, link: `${window.location.origin}/sign/${token}` }) })
+  return <>{data.map((c) => { const left = c.lines.filter((l) => !l.after).length, approved = c.status === 'approved'; return (
+    <div className="card" key={c.id}>
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><h2 style={{ margin: 0 }}>CO {c.number}: {c.title}</h2>
+        {c.completed_at ? <Pill color="#16803C">Complete</Pill> : approved ? <Pill color="#B45309">{c.lines.length - left} of {c.lines.length} finished</Pill> : <Pill>Waiting on approval</Pill>}</div>
+      <p className="small muted" style={{ margin: '4px 0 0' }}>{c.completed_at ? `Closed out ${fmtDate(c.completed_at)} by ${c.completed_by}.` : approved ? 'Approved. Each item needs a photo of it finished; the crew can take them from the plan, or add them here.' : 'The customer sees these items, with the photos, on the signing page.'}</p>
+      <div className="colines">{c.lines.map((l) => <div className={`coline ${approved ? 'two' : ''}`} key={l.id}>
+        <div className="shots">{l.before ? <img src={l.before} alt="Before" /> : <span className="ph">No photo</span>}
+          {approved && (l.after ? <img src={l.after} alt="Finished" role="button" tabIndex={0} onClick={() => setFix({ co: c, line: l })} onKeyDown={(e) => e.key === 'Enter' && setFix({ co: c, line: l })} style={{ cursor: 'pointer' }} />
+            : <button type="button" className="ph add" onClick={() => setFix({ co: c, line: l })}>{Icon.camera}<span>Add the finished photo</span></button>)}</div>
+        <div><b>{l.position}. {l.description}{Number(l.qty) > 1 ? ` × ${Number(l.qty)}` : ''}</b>{l.location && <div className="small">{l.location}</div>}{l.note && <div className="small muted">{l.note}</div>}
+          {l.after && <div className="small faint">Finished photo by {l.done_by}, {fmtDate(l.done_at)}{l.done_note ? `: ${l.done_note}` : ''}</div>}</div>
+        <div className="amt">{money2(l.amount)}</div></div>)}</div>
+      {approved && <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+        {!c.completed_at && <button className="btn good" disabled={left > 0} title={left > 0 ? 'Every item needs its finished photo first' : ''} onClick={() => complete(c)}>Mark complete</button>}
+        {c.completed_at && s.is('owner', 'pm', 'estimator', 'accounting') && <button className="btn primary" onClick={() => makeReport(c)}>{Icon.send}Completion report</button>}
+        {c.completed_at && s.is('owner', 'pm') && <button className="btn ghost" onClick={() => reopen(c)}>Reopen</button>}</div>}
+      {report?.id === c.id && <div style={{ marginTop: 12 }}><p className="muted small" style={{ margin: '0 0 6px' }}>Every item before and after. Send this link to the customer, or <a href={report.link} target="_blank" rel="noreferrer">open it</a> to print.</p><CopyLink link={report.link} label="Completion report link" /></div>}
+    </div>) })}
+    {fix && <DoneForm co={fix.co} line={fix.line} folder={`${s.company.id}/jobs/${j.id}/walk`} office={office} onClose={() => setFix(null)} onSaved={done} />}</>
 }
 
 function JobBilling({ j }) {

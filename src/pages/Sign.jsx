@@ -1,11 +1,12 @@
 // What a customer sees from a proposal or change order link: the document as it was sent, and a place to sign.
+// A completion report link (a closed-out change order, every item before and after) is the same page with nothing to sign.
 // No account; the link's token is the only key, and the two database functions used here are the only ones a
 // visitor can call.
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase, configured } from '../lib/supabase'
 import { Field, useToast } from '../components/ui'
-import { fmtDateTime, money2 } from '../lib/format'
+import { fmtDate, fmtDateTime, money2 } from '../lib/format'
 import { PHASES } from '../lib/constants'
 
 export function SignaturePad({ onChange }) {
@@ -64,13 +65,30 @@ export function Sign() {
           {s.inclusions && <div><h3>Included</h3><div className="pre">{s.inclusions}</div></div>}
           {s.exclusions && <div><h3>Not included</h3><div className="pre">{s.exclusions}</div></div>}
           {s.terms && <div><h3>Terms</h3><div className="pre">{s.terms}</div></div>}
+        </> : d.kind === 'co_report' ? <>
+          <div><div className="eyebrow">Completion report</div><h1>{s.title}</h1><div className="muted">{s.job}{s.address && ` · ${s.address}`}</div></div>
+          <div className="callout good">Completed {fmtDate(s.completed_at)} by {s.completed_by}.{s.approved_by && <> Approved by {s.approved_by}{s.approved_at && ` on ${fmtDate(s.approved_at)}`}.</>}</div>
+          {s.description && <div className="pre">{s.description}</div>}
+          <div className="report">{(s.lines || []).map((l, i) => <div className="rline" key={i}>
+            <div className="row between"><b>{i + 1}. {l.description}{Number(l.qty) > 1 ? ` × ${Number(l.qty)}` : ''}</b><span className="amt">{money2(l.amount)}</span></div>
+            {(l.location || l.note) && <div className="small muted">{[l.location, l.note].filter(Boolean).join(' · ')}</div>}
+            <div className="ba">
+              <figure>{l.before ? <img src={l.before} alt="Before" /> : <span className="ph">No photo was taken</span>}<figcaption>Before</figcaption></figure>
+              <figure>{l.after ? <img src={l.after} alt="Finished" /> : <span className="ph">No photo</span>}<figcaption>Finished{l.done_at && ` · ${fmtDate(l.done_at)}${l.done_by ? `, ${l.done_by}` : ''}`}</figcaption></figure>
+            </div>
+            {l.done_note && <div className="small">{l.done_note}</div>}</div>)}</div>
+          <div className="row between" style={{ borderTop: '2px solid var(--ink)', paddingTop: 10 }}><strong style={{ fontSize: 18 }}>Change order total</strong><strong style={{ fontSize: 22 }}>{money2(s.amount)}</strong></div>
         </> : <>
           <div><h1>{s.title}</h1><div className="muted">{s.job}{s.address && ` · ${s.address}`}</div></div>
           {s.description && <div className="pre">{s.description}</div>}
+          {s.lines?.length > 0 && <div className="colines">{s.lines.map((l, i) => <div className="coline" key={i}>{l.photo ? <img src={l.photo} alt="" /> : <span className="ph" />}
+            <div><b>{i + 1}. {l.description}{Number(l.qty) > 1 ? ` × ${Number(l.qty)}` : ''}</b>{l.location && <div className="small">{l.location}</div>}{l.note && <div className="small muted">{l.note}</div>}
+              {Number(l.qty) > 1 && <div className="small muted">{money2(l.unit_price)} each</div>}</div>
+            <div className="amt">{money2(l.amount)}</div></div>)}</div>}
           <div className="row between" style={{ borderTop: '2px solid var(--ink)', paddingTop: 10 }}><strong style={{ fontSize: 18 }}>{Number(s.amount) < 0 ? 'Credit' : 'Added to the contract'}</strong><strong style={{ fontSize: 22 }}>{money2(s.amount)}</strong></div>
           <div className="small muted">Contract before this change: {money2(s.contract_amount)}. After: {money2(Number(s.contract_amount) + Number(s.amount))}.</div>
         </>}
-        {d.state === 'open' ? (
+        {d.kind === 'co_report' ? (d.state !== 'open' && <div className="callout warn">{d.state === 'expired' ? 'This link has expired. Ask the contractor for a new one.' : 'This report was replaced or reopened. Ask the contractor for the current link.'}</div>) : d.state === 'open' ? (
           <div className="card stack no-print">
             <h2>Sign</h2>
             <div className="form"><Field label="Your full name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field><Field label="Title" hint="optional"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field></div>

@@ -1,0 +1,87 @@
+# The walkthrough in a real browser: open a job's plan (a real PDF), drop symbols, add a priced change item with a
+# location, build the change order, then close it out: approve, finished photo from the plan, mark complete, report. Screenshots go to the folder given.
+# usage: python3 qa/visual/walk.py <owner email> <job id> <outdir>
+import asyncio, sys
+from playwright.async_api import async_playwright
+email, job, out = sys.argv[1], sys.argv[2], sys.argv[3]
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        pg = await b.new_page(viewport={'width': 1366, 'height': 900}); errs = []
+        pg.on('console', lambda m: errs.append(m.text[:300]) if m.type == 'error' and 'fonts.g' not in m.text and 'ERR_' not in m.text else None)
+        pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
+        await pg.goto(f'http://localhost:4188/?as={email}', wait_until='networkidle')
+        await pg.goto(f'http://localhost:4188/jobs/{job}?tab=walk', wait_until='networkidle')
+        await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)
+        box = await pg.locator('.sheet').bounding_box()
+        at = lambda fx, fy: (box['x'] + box['width'] * fx, box['y'] + box['height'] * fy)
+        await pg.click('.palette button[title="Add duplex receptacle"]')
+        for fx, fy in ((0.12, 0.30), (0.30, 0.47), (0.40, 0.14)):
+            await pg.mouse.click(*at(fx, fy)); await pg.wait_for_timeout(450)
+        await pg.click('.palette button[title="Add recessed can"]')
+        for fx, fy in ((0.20, 0.28), (0.30, 0.28)):
+            await pg.mouse.click(*at(fx, fy)); await pg.wait_for_timeout(450)
+        assert await pg.locator('.sheet .mark').count() == 5, 'five layout symbols on the plan'
+        await pg.click('.walk-modes .seg button:has-text("Change item")')
+        await pg.click('.palette button[title="Add 3-way switch"]')
+        await pg.mouse.click(*at(0.58, 0.40)); await pg.wait_for_selector('[role=dialog]')
+        await pg.fill('[role=dialog] input[placeholder="Kitchen, north wall"]', 'Kitchen island, both ends')
+        await pg.fill('[role=dialog] input[type=number] >> nth=0', '2')
+        await pg.set_input_files('[role=dialog] input[type=file]', f'{out}/photo.jpg'); await pg.wait_for_selector('[role=dialog] .photo-row img', timeout=15000)
+        await pg.click('[role=dialog] button:has-text("Save")'); await pg.wait_for_selector('[role=dialog]', state='detached')
+        await pg.wait_for_selector('.walk-side .wrow'); await pg.wait_for_timeout(400)
+        side = await pg.inner_text('.walk-side')
+        assert 'Add 3-way switch × 2' in side and '$330.00' in side and 'Kitchen island, both ends' in side, side
+        # drag the first receptacle a little; it should stay put after the reload
+        m = await pg.locator('.sheet .mark').first.bounding_box()
+        await pg.mouse.move(m['x'] + 10, m['y'] + 10); await pg.mouse.down(); await pg.mouse.move(m['x'] + 70, m['y'] + 50, steps=6); await pg.mouse.up(); await pg.wait_for_timeout(700)
+        m2 = await pg.locator('.sheet .mark').first.bounding_box(); assert abs(m2['x'] - m['x'] - 60) < 8, (m, m2)
+        await pg.screenshot(path=f'{out}/walk-desk.png')
+        await pg.click('.walk-side .tabs button:has-text("Layout")'); counts = await pg.inner_text('.counts')
+        assert 'duplex receptacle' in counts and '3' in counts and 'recessed can' in counts, counts
+        await pg.click('.walk-side .tabs button:has-text("Change items")')
+        await pg.click('button:has-text("Create change order")'); await pg.wait_for_selector('[role=dialog]')
+        await pg.click('[role=dialog] button:has-text("Create change order")'); await pg.wait_for_timeout(900)
+        assert 'on change order' in await pg.inner_text('.walk-side'), 'the item shows its change order'
+        await pg.goto(f'http://localhost:4188/jobs/{job}?tab=changes', wait_until='networkidle'); await pg.wait_for_selector('.coline')
+        txt = await pg.inner_text('main'); assert 'Walkthrough changes' in txt and 'Add 3-way switch × 2' in txt and '$330.00' in txt, txt[:400]
+        await pg.screenshot(path=f'{out}/walk-co.png', full_page=True)
+        # close-out: the customer approves, the finished photo goes on the item from its mark on the plan, the change
+        # order is marked complete, and the completion report shows before and after
+        await pg.click('tr:has-text("Walkthrough changes") button:has-text("Approve")'); await pg.wait_for_selector('[role=dialog]')
+        await pg.fill('[role=dialog] input', 'Bo Builder'); await pg.click('[role=dialog] button:has-text("Approve")'); await pg.wait_for_selector('[role=dialog]', state='detached')
+        await pg.wait_for_function('document.querySelectorAll(".coline .ph.add").length === 2'); txt = await pg.inner_text('main'); assert txt.count('0 of 1 finished') == 2 and 'Add the finished photo' in txt, txt[:600]
+        await pg.goto(f'http://localhost:4188/jobs/{job}?tab=walk', wait_until='networkidle'); await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)
+        side = await pg.inner_text('.walk-side'); assert 'Close out (2)' in side and side.count('Needs its finished photo') == 2 and 'CO 2: Walkthrough changes' in side, side
+        await pg.locator('.sheet .mark.k-change').click(); await pg.wait_for_selector('[role=dialog] .ba')
+        assert await pg.locator('[role=dialog] .ba img').count() == 1 and await pg.locator('[role=dialog] button:has-text("Save")').is_disabled(), 'before photo only, and nothing to save yet'
+        await pg.set_input_files('[role=dialog] input[type=file]', f'{out}/after.jpg'); await pg.wait_for_function('document.querySelectorAll("[role=dialog] .ba img").length === 2', timeout=15000)
+        await pg.fill('[role=dialog] textarea', 'Both ends wired, trimmed and tested.'); await pg.screenshot(path=f'{out}/closeout-form.png')
+        await pg.click('[role=dialog] button:has-text("Save")'); await pg.wait_for_selector('[role=dialog]', state='detached'); await pg.wait_for_selector('.sheet .mark i.fin')
+        side = await pg.inner_text('.walk-side'); assert '1 of 1 finished' in side and 'Finished photo by' in side and 'Close out (1)' in side, side
+        await pg.screenshot(path=f'{out}/closeout-walk.png')
+        await pg.click('.walk-side button:has-text("Mark change order")'); await pg.wait_for_selector('[role=dialog]'); await pg.click('[role=dialog] button:has-text("Mark complete")'); await pg.wait_for_selector('[role=dialog]', state='detached')
+        await pg.wait_for_selector('.walk-side :text("Closed out")')
+        await pg.goto(f'http://localhost:4188/jobs/{job}?tab=changes', wait_until='networkidle'); await pg.wait_for_selector('button:has-text("Completion report")')
+        txt = await pg.inner_text('main'); assert 'Closed out' in txt and 'Complete' in txt and 'Finished photo by' in txt, txt[:600]
+        await pg.click('button:has-text("Completion report")'); await pg.wait_for_selector('input[aria-label="Completion report link"]')
+        link = await pg.input_value('input[aria-label="Completion report link"]'); await pg.screenshot(path=f'{out}/closeout-co.png', full_page=True)
+        for name, vp in (('desk', {'width': 1100, 'height': 900}), ('phone', {'width': 390, 'height': 844})):
+            c = await b.new_context(viewport=vp, is_mobile=name == 'phone', has_touch=name == 'phone'); q = await c.new_page()   # the customer: no account
+            q.on('pageerror', lambda e: errs.append(str(e)[:300]))
+            await q.goto(link, wait_until='networkidle'); await q.wait_for_selector('.rline')
+            txt = await q.inner_text('body'); assert 'COMPLETION REPORT' in txt.upper() and 'Add 3-way switch × 2' in txt and 'Both ends wired, trimmed and tested.' in txt and 'Approved by Bo Builder' in txt and '$330.00' in txt and 'Accept and sign' not in txt, txt[:600]
+            assert await q.locator('.rline .ba img').count() == 2, 'before and after photos on the report'
+            over = await q.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'); assert over <= 1, f'report on {name} scrolls sideways {over}px'
+            await q.screenshot(path=f'{out}/report-{name}.png', full_page=True); await c.close()
+        # the same screen on a phone and an iPad
+        for name, vp in (('phone', {'width': 390, 'height': 844}), ('ipad', {'width': 1024, 'height': 768})):
+            c = await b.new_context(viewport=vp, is_mobile=name == 'phone', has_touch=True); q = await c.new_page()
+            await q.goto(f'http://localhost:4188/?as={email}', wait_until='networkidle'); await q.goto(f'http://localhost:4188/jobs/{job}?tab=walk', wait_until='networkidle')
+            await q.wait_for_selector('.sheet canvas', timeout=20000); await q.wait_for_timeout(1200)
+            over = await q.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'); assert over <= 1, f'{name} scrolls sideways {over}px'
+            await q.screenshot(path=f'{out}/walk-{name}.png', full_page=name == 'phone'); await c.close()
+        print('console errors:', errs[:4]) if errs else print('WALKTHROUGH OK')
+        await b.close()
+        if errs: sys.exit(1)
+asyncio.run(main())

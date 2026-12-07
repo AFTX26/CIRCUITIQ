@@ -70,7 +70,7 @@ describe('owner', () => {
   it('job, every tab', async () => {
     await see('owner', '/jobs', ['J-1', 'Lot 14 Sage Meadow', '2,650'])
     const v = await open('owner', `/jobs/${ID.job}`)
-    await v.check(['J-1 Lot 14 Sage Meadow', 'Final', '$2,716.94', 'Locked', 'WO-1 · Rough Riders', 'WO-2 · Trim Team', 'Ready since'])
+    await v.check(['J-1 Lot 14 Sage Meadow', 'Final', '$3,486.94', 'Locked', 'WO-1 · Rough Riders', 'WO-2 · Trim Team', 'Ready since'])
     await v.tab('Costs', ['Cost per sq ft', '$340.00', '$1,300.00', '$795.00', '$2,835.00', '$400.00', 'This job’s cost has passed its budget', 'Wire and boxes'])
     await v.tab('Permits and inspections', ['Inspections', 'Passed', 'WO-2 Trim'])
     await v.tab('Change orders', ['Add EV charger circuit', '$500.00', 'Approved', 'Bo Builder'])
@@ -126,7 +126,7 @@ describe('owner', () => {
 describe('other office roles see less', () => {
   it('scheduler: work orders and what they pay, but no contract amounts, crew invoices or rates', async () => {
     await see('sched', '/', ['Waiting on you', 'Active jobs', 'From the field'], ['Left to bill', 'Billed this month', 'Money snapshot', 'Crew pay due', 'Receivables'])
-    await see('sched', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'WO-1 · Rough Riders', 'House is ready for rough-in'], ['$2,716.94', 'Contract', 'Costs', 'Billing'])
+    await see('sched', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'WO-1 · Rough Riders', 'House is ready for rough-in'], ['$3,486.94', 'Contract', 'Costs', 'Billing'])
     await see('sched', `/work-orders/${ID.wo}`, ['WO-1 Rough-in', '$1,300.00'], ['Crew invoice', 'Adder', 'Backcharge$'])
     await see('sched', '/work-orders?status=all', ['WO-1', '$1,300.00'])
     await see('sched', `/crews/${ID.crew1}`, ['Lou Lead'], ['Rates per square foot', '$0.50'])
@@ -138,7 +138,7 @@ describe('other office roles see less', () => {
     await see('est', `/estimates/${ID.est}`, ['$2,216.94'])
     await see('est', '/work-orders', ['Not available'])
     await see('est', '/payables', ['Not available'])
-    await see('est', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', '$2,716.94'], ['WO-1 · Rough Riders', 'Costs', '$1,300.00'])
+    await see('est', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', '$3,486.94'], ['WO-1 · Rough Riders', 'Costs', '$1,300.00'])
   })
   it('accounting and project manager', async () => {
     await see('acct', '/payables', ['$715.50', 'Payment runs'])
@@ -151,7 +151,7 @@ describe('other office roles see less', () => {
 describe('crew lead', () => {
   it('sees only their own crew', async () => {
     await see('lead1', '/crew', ['Rough Riders', 'Rough-in · 14 Sage Meadow Ln', '$1,300.00'], ['Trim Team', '$795.00', 'Backlog'])
-    await see('lead1', `/crew/work-orders/${ID.wo}`, ['Rough-in', 'Bluebonnet Homes', '$1,300.00', '2,650 sq ft under roof', 'Approved and paid'], ['$2,716.94'])
+    await see('lead1', `/crew/work-orders/${ID.wo}`, ['Rough-in', 'Bluebonnet Homes', '$1,300.00', '2,650 sq ft under roof', 'Approved and paid'], ['$3,486.94'])
     await see('lead1', `/crew/work-orders/${ID.wo2}`, ['This work order isn’t yours anymore'], ['$795.00'])
     await see('lead1', '/crew/pay', ['Paid this year', '$1,300.00', 'Invoice 1'], ['$715.50', '$79.50'])
     await see('lead1', '/crew/compliance', ['Everything is current', 'Signed by Lou Lead', 'W-9: w9.pdf', 'J-1001'])
@@ -278,6 +278,84 @@ describe('email and text', () => {
     // and the next notification to that crew lead is queued both ways
     await admin("select _notify((select id from profiles where email = 'lead2@crew.test'), 'Scheduled: WO-2', 'Start Monday.', '/crew')")
     expect((await admin("select channel, to_addr from outbox where subject = 'Scheduled: WO-2' order by channel"))).toEqual([{ channel: 'email', to_addr: 'lead2@crew.test' }, { channel: 'sms', to_addr: '+12145550122' }])
+  })
+})
+
+describe('walkthrough and change orders from the field', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+  it('the customer’s signing page shows each line with its photo, place and price', async () => {
+    const [{ token }] = await admin("select token from sign_links where kind = 'change_order' and ref_id = (select id from change_orders where title = 'Walkthrough extras') order by created_at desc limit 1")
+    // jsdom has no canvas; the signature pad only needs something to draw on
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true })
+    const v = await open(null, `/sign/${token}`)
+    await v.check(['Walkthrough extras', '1. Add 3-way switch × 2', 'Kitchen island', 'Buyer wants the island switched from both ends.', '$165.00 each', '$330.00', '2. Add recessed can × 4', 'Game room', '$440.00', 'Added to the contract', '$770.00', 'Accepted and signed by Bo Builder'])
+    expect(v.container.querySelectorAll('.coline').length).toBe(2); expect(v.container.querySelector('.coline img').getAttribute('src')).toMatch(/^data:image\/jpeg/); v.done()
+  })
+  it('the office sees the same lines on the job, and the price list in Settings', async () => {
+    const [j] = await admin("select job_id id from change_orders where title = 'Walkthrough extras'")
+    await see('owner', `/jobs/${j.id}?tab=changes`, ['Walkthrough extras', 'Add 3-way switch × 2', 'Kitchen island', '$330.00', '$440.00', '2 of 2 finished', 'Finished photo by Lou Lead', 'Both ends wired and trimmed.',
+      'CO 1: Add EV charger circuit', '0 of 1 finished', 'Add the finished photo', 'Each item needs a photo of it finished'])
+    const v = await open('owner', '/settings?tab=lists')
+    await v.check(['Adders']); click(v.container, 'Walkthrough and change-order prices'); await shows(v, 'Add duplex receptacle')
+    await v.check(['Add 3-way switch', '$165.00', 'Low voltage', 'Add EV charger circuit', '$950.00']); v.done()
+  })
+  it('an item added in the field, with no plan, becomes a change order', async () => {
+    const [j] = await admin("insert into jobs (company_id, name, address) select company_id, 'Field walk job', '22 Test Ln' from profiles where email = 'owner@a.test' returning id")
+    const v = await open('owner', `/jobs/${j.id}?tab=walk`)
+    await v.check(['No plan on this job yet', 'Upload the plan', 'Change items (0)', 'duplex receptacle', '3-way switch'])
+    click(v.container, 'Add without the plan')
+    const d = await dialog()
+    expect(d.querySelector('.kinds button.on').textContent).toContain('Change item')
+    const sel = d.querySelector('select'); const opt = [...sel.options].find((o) => o.textContent.startsWith('Add GFCI receptacle')); expect(opt.textContent).toContain('$135.00')
+    fireEvent.change(sel, { target: { value: opt.value } })
+    fireEvent.change(d.querySelector('input[placeholder="Kitchen, north wall"]'), { target: { value: 'Back patio, by the door' } })
+    fireEvent.change(d.querySelector('input[type=number]'), { target: { value: '3' } })
+    click(d, 'Save')
+    await shows(v, 'Add GFCI receptacle × 3'); await v.check(['Back patio, by the door', '$405.00', 'Change items (1)', '1 item'])
+    click(v.container, 'Create change order'); click(await dialog(), 'Create change order')
+    await shows(v, 'on change order'); v.done()
+    const [co] = await admin('select amount::float amount, status, (select count(*)::int from change_order_lines l where l.change_order_id = c.id) lines from change_orders c where job_id = $1 order by number desc limit 1', [j.id])
+    expect(co).toEqual({ amount: 405, status: 'draft', lines: 1 })
+  })
+  it('closing out: the crew sees what needs a finished photo, the office marks it complete and gets the before-and-after report', async () => {
+    const [j] = await admin("select job_id id from change_orders where title = 'Walkthrough extras'")
+    const [w] = await admin("select w.id from work_orders w join profiles p on p.crew_id = w.crew_id where p.email = 'lead1@crew.test' and w.job_id = $1 and w.status not in ('draft','void') limit 1", [j.id])
+    await admin("delete from job_files where job_id = $1 and kind = 'plan'", [j.id])   // jsdom can't draw a PDF; the photo list works without the plan
+    // the crew lead: both open change orders, item by item, no prices, and nothing to mark complete while a photo is missing
+    let v = await open('lead1', `/crew/work-orders/${w.id}/walk`)
+    await v.check(['Close out (1)', 'CO 1: Add EV charger circuit', '0 of 1 finished', 'Needs its finished photo', 'CO 2: Walkthrough extras', '2 of 2 finished', 'Finished photo by Lou Lead', 'Mark change order 2 complete'], ['$', 'Reopen', 'Mark change order 1 complete'])
+    expect(v.container.querySelectorAll('.pair .ph.todo').length).toBe(1)
+    fireEvent.click([...v.container.querySelectorAll('.pairrow')].find((r) => r.textContent.includes('Add EV charger circuit')))
+    let d = await dialog()
+    expect(d.textContent).toContain('Take the finished photo'); expect(d.textContent).toContain('Not taken yet'); expect([...d.querySelectorAll('button')].find((b) => b.textContent === 'Save').disabled).toBe(true)
+    v.done(); cleanup()
+    // the office closes it out on the job and makes the report link
+    v = await open('owner', `/jobs/${j.id}?tab=changes`)
+    await shows(v, '2 of 2 finished')
+    const marks = [...v.container.querySelectorAll('button')].filter((b) => b.textContent === 'Mark complete'); expect(marks.map((b) => b.disabled)).toEqual([true, false])
+    fireEvent.click(marks[1]); await shows(v, 'Closed out')
+    await v.check(['Complete', 'Completion report', 'Reopen'])
+    click(v.container, 'Completion report'); await waitFor(() => expect(v.container.querySelector('input[aria-label="Completion report link"]')).toBeTruthy())
+    const token = v.container.querySelector('input[aria-label="Completion report link"]').value.split('/sign/')[1]
+    v.done(); cleanup()
+    v = await open(null, `/sign/${token}`)
+    await v.check(['Completion report', 'Change order 2: Walkthrough extras', 'Completed', 'Approved by Bo Builder', '1. Add 3-way switch × 2', 'Kitchen island', 'Before', 'Finished', 'Lou Lead', 'Both ends wired and trimmed.', '2. Add recessed can × 4', '$440.00', 'Change order total', '$770.00'],
+      ['Accept and sign', 'Decline', 'Draw your signature'])
+    expect(v.container.querySelectorAll('.rline').length).toBe(2); expect(v.container.querySelectorAll('.ba img').length).toBe(3); expect(v.container.textContent).toContain('No photo was taken'); v.done(); cleanup()
+    // the crew lead now sees it complete, and can't reopen it
+    v = await open('lead1', `/crew/work-orders/${w.id}/walk`)
+    await v.check(['Close out (1)', 'Closed out'], ['Reopen', 'Mark change order 2 complete']); v.done()
+    const [co] = await admin("select status, completed_at is not null done, (select count(*)::int from sign_links l where l.kind = 'co_report' and l.ref_id = c.id and l.revoked_at is null) links from change_orders c where title = 'Walkthrough extras'")
+    expect(co).toEqual({ status: 'approved', done: true, links: 1 })
+  })
+  it('the crew and field apps: a way in, and no prices', async () => {
+    const [w] = await admin("select w.id from work_orders w join profiles p on p.crew_id = w.crew_id where p.email = 'lead1@crew.test' and w.status in ('scheduled','complete','rework','invoiced','paid') order by w.created_at limit 1")
+    await see('lead1', `/crew/work-orders/${w.id}`, ['Photos and the plan', 'Arrival photo', 'End-of-day photo', 'Open the plan, walkthrough and change orders', 'Approved change orders are closed out there too'])
+    const [j] = await admin("select id from jobs where name = 'Field walk job'")
+    await see('emp', `/field/jobs/${j.id}`, ['Plan, photos and walkthrough'])
+    await see('emp', `/field/jobs/${j.id}/walk`, ['No plan on this job yet', 'Add GFCI receptacle × 3', 'Back patio, by the door', 'on change order 1 (draft)'], ['$', 'Create change order'])
   })
 })
 

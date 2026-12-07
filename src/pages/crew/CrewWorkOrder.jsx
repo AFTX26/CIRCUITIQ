@@ -1,14 +1,28 @@
 // One work order as the crew lead sees it: what the job is, what it pays and why, and the one thing to do next
 // (answer it, work the checklist, mark it complete).
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../../lib/db'
 import { FormModal, History, Loading, Status } from '../../components/forms'
 import { BackLink, Field, Icon, Modal, askConfirm, useToast } from '../../components/ui'
 import { useSession } from '../../lib/session'
+import { preparePhoto } from '../../lib/photo'
 import { CREW_PHASES, WO_STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, money2, todayISO } from '../../lib/format'
 import { PayBreakdown } from '../WorkOrderDetail'
+
+// One tap: camera, then the photo is on the job with this work order, the time and who took it.
+function DayPhoto({ w, tag, label }) {
+  const s = useSession(); const toast = useToast(); const [busy, setBusy] = useState(false); const [done, setDone] = useState(false)
+  const take = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
+    setBusy(true)
+    const ok = await act(toast, async () => { const p = await preparePhoto(f); const up = await uploadFile(`${s.company.id}/wo/${w.id}/walk`, p.file)
+      await rpc('walk_save', { p_job: w.job_id, p: { kind: 'photo', tag, work_order_id: w.id, photo_path: up.path, photo_thumb: p.thumb } }) }, 'Photo saved to the job')
+    setBusy(false); if (ok) setDone(true)
+  }
+  return <label className={`btn grow ${done ? '' : 'primary'}`}>{Icon.camera}{busy ? 'Saving…' : done ? `${label} saved. Take another` : label}<input type="file" accept="image/*" capture="environment" hidden onChange={take} disabled={busy} /></label>
+}
 
 export function CrewWorkOrder() {
   const { id } = useParams(); const s = useSession(); const toast = useToast()
@@ -98,6 +112,10 @@ export function CrewWorkOrder() {
         <button className="btn good big" disabled={!allDone} onClick={complete}>Mark complete</button>
         {!allDone && <p className="small muted" style={{ margin: 0 }}>Tick every checklist item first.</p>}
       </div>}
+      {['scheduled', 'complete', 'rework', 'invoiced', 'paid'].includes(st) && <div className="card stack"><h2>Photos and the plan</h2>
+        <p className="muted small" style={{ margin: 0 }}>Take a photo when you arrive and another when you finish for the day. Extras the customer asks for and anything that needs correcting go on the plan. Approved change orders are closed out there too, with a photo of each item finished.</p>
+        <div className="row"><DayPhoto w={w} tag="arrival" label="Arrival photo" /><DayPhoto w={w} tag="progress" label="End-of-day photo" /></div>
+        <Link className="btn" to={`/crew/work-orders/${id}/walk`}>Open the plan, walkthrough and change orders</Link></div>}
       <div className="card"><h2 style={{ marginBottom: 10 }}>History</h2><History entity="work_order" id={id} reloadKey={tick} /></div>
 
       {dlg === 'propose' && <Modal title="Propose another start date" onClose={() => setDlg(null)} footer={<button className="btn primary" disabled={busy || !date} onClick={() => respond('propose')}>Send to the office</button>}>

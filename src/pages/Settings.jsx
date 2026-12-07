@@ -6,6 +6,7 @@ import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormFields, FormModal, Loading, PageHead, Tabs, cell, useForm } from '../components/forms'
 import { Icon, Pill, askConfirm, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
+import { Glyph } from './Walkthrough'
 import { CREW_PHASES, PHASES, ROLES } from '../lib/constants'
 import { cleanEmail } from '../lib/format'
 
@@ -80,10 +81,14 @@ function Lists() {
   const codeOpts = (codes || []).map((c) => [c.id, `${c.code} ${c.name}`])
   return (
     <div className="stack">
-      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['assemblies', 'Assemblies'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
+      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['walk', 'Walkthrough and change-order prices'], ['assemblies', 'Assemblies'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
       {which === 'adders' && <Crud title="Adders" table="adders" order="name" asc noun="adder" empty="The priced extras outside the base rate: fixtures over the standard count, service upgrades, high ceilings, return trips."
         fields={[{ key: 'name', label: 'Adder', required: true }, { key: 'unit', label: 'Unit', default: 'ea' }, { key: 'price', label: 'Price paid to the crew, per unit', type: 'money', required: true }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ key: 'name', label: 'Adder' }, { key: 'unit', label: 'Unit' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
+      {which === 'walk' && <Crud title="Walkthrough and change-order price list" table="walk_items" order="position" asc noun="item" empty="The items an electrician can drop on a plan or add to a change order in the field, with the price you charge the customer. Open any job's Plans and walkthrough tab once and a standard list is added for you to edit."
+        fields={[{ key: 'name', label: 'Item', required: true, span2: true, placeholder: 'Add duplex receptacle' }, { key: 'category', label: 'Group', default: 'Other' }, { key: 'symbol', label: 'Plan symbol', default: 'circle:', hint: 'shape:letters, e.g. circle:R, square:S3, diamond:C, tri:TV' },
+          { key: 'price', label: 'Price to the customer, each', type: 'money', required: true }, { key: 'position', label: 'Order in the list', type: 'number', default: 100 }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        columns={[{ label: '', render: (r) => <Glyph symbol={r.symbol} size={24} /> }, { key: 'name', label: 'Item' }, { key: 'category', label: 'Group' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
       {which === 'assemblies' && <Crud title="Assemblies" table="assemblies" order="name" asc noun="assembly" empty="An assembly is one installed thing priced as a unit: its material cost and the labor hours to install it. Estimates are built from these."
         fields={[{ key: 'name', label: 'Assembly', required: true, span2: true }, { key: 'category', label: 'Category' }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'unit', label: 'Unit', default: 'ea' },
           { key: 'material_cost', label: 'Material cost each', type: 'money' }, { key: 'labor_hours', label: 'Labor hours each', type: 'number' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: codeOpts }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}

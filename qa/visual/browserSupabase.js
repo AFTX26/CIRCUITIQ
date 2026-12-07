@@ -21,6 +21,9 @@ export const supabase = {
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     signOut: async () => { user = null; sessionStorage.removeItem('visual-as'); return { error: null } },
   },
-  storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'about:blank' }, error: null }), remove: async () => ({ error: null }) }) },
+  // files go to the test server's memory; a .pdf that was never uploaded is answered with the fixture plan
+  storage: { from: () => ({
+    upload: async (path, file) => { await fetch('/__file/' + path, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); return { error: null } },
+    createSignedUrl: async (path) => ({ data: { signedUrl: '/__file/' + path }, error: null }), remove: async () => ({ error: null }) }) },
 }
 export const configured = true
