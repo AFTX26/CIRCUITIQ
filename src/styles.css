@@ -446,3 +446,6 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 @media (max-width: 1000px) { .walk-body { grid-template-columns: 1fr; } .sheet-wrap { max-height: 64vh; } }
 @media (max-width: 900px) { .coline.two { grid-template-columns: minmax(0, 1fr) auto; } .coline.two .shots { grid-column: 1 / -1; } }
 @media (max-width: 700px) { .kinds { grid-template-columns: 1fr 1fr; } .coline { grid-template-columns: 88px minmax(0, 1fr); } .coline img, .coline .ph { width: 88px; height: 66px; } .coline .amt { grid-column: 2; text-align: left; } .walk-bar .job { flex-basis: 100%; } }
+.tbl.pl tr.pl-head th { background: var(--sunken); text-transform: uppercase; font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+.tbl tr.pl-sum td { font-weight: 600; border-top: 1px solid var(--line); }
+.tbl tr.pl-total td { font-weight: 700; border-top: 2px solid var(--ink); font-size: 15px; }

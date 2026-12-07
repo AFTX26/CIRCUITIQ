@@ -16,7 +16,7 @@ export function Bank() {
   const toast = useToast(); const [acct, setAcct] = useState(null); const [tick, setTick] = useState(0)
   const { data, loading, error } = useLoad(() => rpc('bank_get', { p_account: acct }), [acct, tick])
   const [show, setShow] = useState('review'), [text, setText] = useState(''), [imp, setImp] = useState(null), [cat, setCat] = useState(null), [busy, setBusy] = useState(false)
-  const fileIn = useRef(null)
+  const fileIn = useRef(null); const [rec, setRec] = useState(false)
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
   const reload = () => setTick((t) => t + 1), can = data.can_write, account = data.accounts.find((a) => a.id === data.account_id)
@@ -33,6 +33,7 @@ export function Bank() {
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <select className="input" style={{ width: 280 }} aria-label="Account" value={data.account_id || ''} onChange={(e) => setAcct(e.target.value)}>{data.accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}{a.review ? ` (${a.review} to review)` : ''}</option>)}</select>
         {can && <><input ref={fileIn} type="file" accept=".csv,.ofx,.qfx,.qbo,.txt,text/csv" hidden onChange={pick} /><button className="btn primary" onClick={() => fileIn.current.click()}>{Icon.plus}Import a statement</button></>}
+        {data.txns.length > 0 && <button className="btn" onClick={() => setRec(true)}>Reconcile to a statement</button>}
         <span className="small muted">{account?.last ? `Statement lines through ${fmtDate(account.last)}` : 'Nothing imported for this account yet'}</span>
       </div>
       {!data.txns.length ? <Empty title="Import this account’s statement">Download the statement or recent activity from the bank’s website as OFX, QFX (often called Quicken or Web Connect) or CSV, and import it here. Lines you have imported before are skipped, so overlapping date ranges are fine.</Empty> : <>
@@ -67,6 +68,7 @@ export function Bank() {
           <ul className="rows">{data.not_at_bank.map((b) => <li key={b.id}><span style={{ display: 'grid', gap: 1, padding: '6px 0' }}><b>{b.label}</b><span className="small muted">{money2(b.total)} · paid {fmtDate(b.paid_on)}{b.reference ? ` · ${b.reference}` : ''}</span></span></li>)}</ul></div>}
       </>}
       {imp && <ImportModal imp={imp} setImp={setImp} account={account} onClose={() => setImp(null)} onDone={(r) => { setImp(null); setShow('review'); toast(`${r.added} new line${r.added === 1 ? '' : 's'}${r.skipped ? `, ${r.skipped} already imported` : ''}. ${r.matched} matched by ${r.matched === 1 ? 'itself' : 'themselves'}.`); reload() }} />}
+      {rec && <ReconcileModal account={account} can={can} onClose={() => setRec(false)} />}
       {cat && <CategorizeModal t={cat} data={data} onClose={() => setCat(null)} onDone={() => { setCat(null); reload() }} />}
     </>
   )
@@ -116,6 +118,52 @@ function CategorizeModal({ t, data, onClose, onDone }) {
       </div>}
       <Field label="Note" hint="optional"><input className="input" value={f.note} onChange={set('note')} /></Field>
       <p className="small muted" style={{ margin: 0 }}>{cost ? 'This is saved as a receipt paid from this account on the statement’s date, so it shows with the bills and, with a job chosen, in that job’s costs.' : out ? 'Use this for money that left without being a cost: an owner draw, a loan payment, a transfer to another account or a card payment.' : 'Use this for money that came in without being a customer’s invoice: interest, a refund, money the owner put in, or a transfer.'}</p>
+    </Modal>
+  )
+}
+
+// Reconciling: the opening balance plus every statement line through the statement's last day has to equal the ending
+// balance the bank printed, with no line through that day still waiting for review.
+function ReconcileModal({ account, can, onClose }) {
+  const toast = useToast(); const [tick, setTick] = useState(0)
+  const { data, loading, error } = useLoad(() => rpc('bank_recon_get', { p_account: account.id }), [tick])
+  const [o, setO] = useState({ date: '', balance: '' }), [f, setF] = useState({ date: '', balance: '' }), [res, setRes] = useState(null), [busy, setBusy] = useState(false)
+  const card = account.type === 'credit_card', word = card ? 'balance owed' : 'balance'
+  const setOpening = async () => { setBusy(true); if (await act(toast, () => rpc('bank_opening_set', { p_account: account.id, p_date: o.date, p_balance: Number(o.balance) }), 'Opening balance set')) setTick((t) => t + 1); setBusy(false) }
+  const go = async () => { setBusy(true); try { const r = await rpc('bank_reconcile', { p_account: account.id, p_date: f.date, p_balance: Number(f.balance) }); setRes(r); if (r.ok) { toast('Reconciled'); setTick((t) => t + 1) } } catch (e) { toast(e.message, 'bad') } setBusy(false) }
+  return (
+    <Modal title={`Reconcile ${account.code} ${account.name}`} onClose={onClose} wide footer={<button className="btn" onClick={onClose}>Close</button>}>
+      {loading && !data ? <Loading /> : error ? <Loading error={error} /> : (
+        <div className="stack">
+          {!data.opening_date ? (can ? <div className="stack gap-s">
+            <p style={{ margin: 0 }}>Start with the {word} on the day before the first line you imported: the ending balance of the statement before it. This is set once.</p>
+            <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <Field label="As of the end of"><input className="input" type="date" value={o.date} onChange={(e) => setO({ ...o, date: e.target.value })} /></Field>
+              <Field label={card ? 'Balance owed that day' : 'Balance that day'}><input className="input" inputMode="decimal" value={o.balance} onChange={(e) => setO({ ...o, balance: e.target.value })} placeholder="0.00" /></Field>
+              <button className="btn primary" disabled={busy || !o.date || o.balance === '' || isNaN(Number(o.balance))} onClick={setOpening}>Set the opening balance</button>
+            </div></div> : <p className="muted" style={{ margin: 0 }}>The opening balance hasn’t been set for this account yet.</p>) : <>
+            <div className="grid4">
+              <div className="kpi"><div className="k">Opening {word}</div><div className="v">{money2(data.opening_balance)}</div><div className="s">end of {fmtDate(data.opening_date)}</div></div>
+              <div className="kpi"><div className="k">{card ? 'Owed by the books' : 'Balance by the books'}</div><div className="v">{money2(data.balance)}</div><div className="s">{data.through ? `through ${fmtDate(data.through)}` : ''}</div></div>
+              <div className="kpi"><div className="k">Last reconciled</div><div className="v">{data.history[0] ? fmtDate(data.history[0].date) : '—'}</div><div className="s">{data.history[0] ? money2(data.history[0].balance) : 'not yet'}</div></div>
+            </div>
+            {can && <div className="stack gap-s">
+              <p style={{ margin: 0 }}>Enter the ending date and ending {word} printed on the bank’s statement.</p>
+              <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <Field label="Statement ends"><input className="input" type="date" value={f.date} onChange={(e) => { setF({ ...f, date: e.target.value }); setRes(null) }} /></Field>
+                <Field label={card ? 'Ending balance owed' : 'Ending balance'}><input className="input" inputMode="decimal" value={f.balance} onChange={(e) => { setF({ ...f, balance: e.target.value }); setRes(null) }} placeholder="0.00" /></Field>
+                <button className="btn primary" disabled={busy || !f.date || f.balance === '' || isNaN(Number(f.balance))} onClick={go}>Reconcile</button>
+              </div>
+              {res && (res.ok ? <div className="callout good">Reconciled. The {res.lines} statement line{res.lines === 1 ? '' : 's'} through {fmtDate(f.date)} add up to the statement’s ending {word}.</div>
+                : Number(res.difference) !== 0 ? <div className="callout warn">Off by {money2(Math.abs(res.difference))}. The lines imported through {fmtDate(f.date)} come to {money2(res.computed)}, and the statement says {money2(Number(f.balance))}. A line is missing from the import, the opening balance is off, or the date is not the statement’s last day.{res.review > 0 ? ` ${res.review} line${res.review === 1 ? ' is' : 's are'} also waiting for review.` : ''}</div>
+                  : <div className="callout warn">The balance agrees, but {res.review} line{res.review === 1 ? ' is' : 's are'} through {fmtDate(f.date)} still waiting for review. Match or set {res.review === 1 ? 'it' : 'them'} aside, then reconcile.</div>)}
+            </div>}
+            {data.history.length > 0 && <div className="tbl-wrap"><table className="tbl">
+              <thead><tr><th>Statement ending</th><th className="num">Ending {word}</th><th className="num">Lines</th><th>Reconciled by</th></tr></thead>
+              <tbody>{data.history.map((h) => <tr key={h.date}><td>{fmtDate(h.date)}</td><td className="num">{money2(h.balance)}</td><td className="num">{h.lines}</td><td>{h.by} · {fmtDate(h.at.slice(0, 10))}</td></tr>)}</tbody>
+            </table></div>}
+          </>}
+        </div>)}
     </Modal>
   )
 }

@@ -148,7 +148,7 @@ function Costs({ j }) {
             <td className="num">{money2(p.actual_material)}</td><td className="num">{money2(p.actual_other)}</td><td className={`num ${p.budget - used < 0 ? 'bad' : ''}`}>{money2(p.budget - used)}</td></tr>
         })}</tbody>
       </table></div>
-      <p className="small faint">In-house labor comes from the time clock ({Number(c.labor_hours).toFixed(2)} hours). Crew cost comes from work orders: approved ones as actual, accepted and scheduled ones as committed.</p>
+      <p className="small faint">In-house labor comes from the time clock ({Number(c.labor_hours).toFixed(2)} hours). Crew cost comes from work orders: approved ones as actual, accepted and scheduled ones as committed. <Link to={`/financials?tab=reports&period=all&job=${j.id}`}>Profit and loss for this job</Link></p>
       <Crud title="Budget" table="job_budget_lines" where={(b) => b.eq('job_id', j.id)} order="phase" asc noun="budget line" base={{ job_id: j.id }} onChange={() => setTick((t) => t + 1)}
         fields={[{ key: 'description', label: 'Description', span2: true }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: codeOpts },
           { key: 'sub_amount', label: 'Subcontract crews', type: 'money' }, { key: 'labor_amount', label: 'In-house labor', type: 'money' }, { key: 'material_amount', label: 'Material', type: 'money' }, { key: 'other_amount', label: 'Other', type: 'money' }]}
