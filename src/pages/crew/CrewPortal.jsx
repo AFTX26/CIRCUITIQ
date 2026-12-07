@@ -90,8 +90,8 @@ export function payDate(completedAt) {
 export function CrewPay() {
   const toast = useToast(); const [open, setOpen] = useState(null); const [name, setName] = useState(''); const [busy, setBusy] = useState(false)
   const { data, loading, error, reload } = useLoad(async () => {
-    const [invoices, wos, co] = await Promise.all([q(db('crew_invoices').select('*').order('number', { ascending: false })), q(db('work_orders').select('id, number, status, total_amount, holdback_amount, holdback_released_at, address, phase, job_name, scheduled_start, target_start, completed_at').order('number', { ascending: false })), q(db('companies').select('waiver_text, pay_cycle').maybeSingle())])
-    return { invoices, wos, co }
+    const [invoices, wos, co, insp] = await Promise.all([q(db('crew_invoices').select('*').order('number', { ascending: false })), q(db('work_orders').select('id, number, status, total_amount, holdback_amount, holdback_released_at, address, phase, job_name, scheduled_start, target_start, completed_at').order('number', { ascending: false })), q(db('companies').select('waiver_text, pay_cycle').maybeSingle()), rpc('work_inspection_list', {})])
+    return { invoices, wos, co, insp: (insp || []).filter((i) => Number(i.fee) > 0) }
   }, [])
   if (loading || error) return <Loading error={error} />
   const inv = data.invoices; const st = (...x) => inv.filter((i) => x.includes(i.status))
@@ -129,6 +129,12 @@ export function CrewPay() {
         <div className="kpi"><div className="k">Scheduled for payment</div><div className="v">{money2(sum(st('confirmed', 'scheduled')))}</div><div className="s">Paid {{ weekly: 'weekly', biweekly: 'every two weeks', semimonthly: 'twice a month', monthly: 'monthly' }[data.co?.pay_cycle] || ''}</div></div>
         <div className="kpi"><div className="k">Paid this year</div><div className="v">{money2(sum(paid.filter((i) => dayISO(i.paid_at).startsWith(year))))}</div><div className="s">{money2(sum(paid.filter((i) => dayISO(i.paid_at).startsWith(month))))} this month</div></div>
       </div>
+      {data.insp.length > 0 && <div className="card" style={{ margin: '14px 0' }}>
+        <div className="card-head"><h2>Inspection fees</h2><span className="small muted">{money2(sum(data.insp.filter((i) => i.status === 'done' && !i.fee_paid_at), 'fee'))} earned, not paid yet · {money2(sum(data.insp.filter((i) => i.fee_paid_at), 'fee'))} paid</span></div>
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Inspection</th><th>Job</th><th>Status</th><th className="num">Fee</th></tr></thead>
+          <tbody>{data.insp.map((i) => <tr key={i.id}><td>{i.kind === 'pre' ? 'Pre-work walk' : 'Post-work inspection'}{i.work_order && <div className="small muted">{i.work_order}</div>}</td><td>{i.job}</td>
+            <td>{i.fee_paid_at ? `Paid ${fmtDate(i.fee_paid_at)}` : i.status === 'done' ? `Signed off ${fmtDate(i.signed_at)}; waiting to be paid` : `Scheduled ${fmtDate(i.scheduled_for)}`}</td><td className="num">{money2(i.fee)}</td></tr>)}</tbody></table></div>
+      </div>}
       {held.length > 0 && <div className="callout">Holdback of {money2(sum(held, 'holdback_amount'))} on {held.length} work order{held.length > 1 ? 's' : ''} is released when the inspection passes.</div>}
       <section className="stack gap-s"><h2>Invoices</h2>
         {!inv.length && <p className="muted">When the office approves completed work, your invoice is made for you from the square footage, rate and extras. You confirm it here.</p>}

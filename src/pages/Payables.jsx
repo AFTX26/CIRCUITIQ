@@ -30,11 +30,13 @@ export function Payables() {
     return { invoices, crews, runs }
   }, [])
   const ten99 = useLoad(() => (canPay ? rpc('crew_1099', { p_year: year }) : []), [year])
+  const fees = useLoad(() => rpc('work_inspection_fees'), [])
   if (loading || error) return <Loading error={error} />
   const crew = Object.fromEntries(data.crews.map((c) => [c.id, c.name]))
   const rows = data.invoices.filter((i) => (filter === 'open' ? !['paid', 'void'].includes(i.status) : filter === 'all' ? true : i.status === filter))
   const ready = data.invoices.filter((i) => i.status === 'confirmed')
   const sum = (list) => list.reduce((a, i) => a + Number(i.amount), 0)
+  const feeSum = (list) => list.reduce((a, i) => a + Number(i.fee), 0)
   const createRun = async (v) => {
     const r = await rpc('payment_run_create', { p_pay_date: v.pay_date })
     toast(r.added ? `Payment run created with ${r.added} invoice${r.added > 1 ? 's' : ''}${r.held ? `. ${r.held} held: the crew’s insurance, license or paperwork has lapsed.` : ''}` : r.held ? `Nothing to pay: ${r.held} invoice${r.held > 1 ? 's are' : ' is'} held because the crew’s insurance, license or paperwork has lapsed.` : 'No confirmed invoices to pay.', r.added ? undefined : 'bad')
@@ -51,7 +53,7 @@ export function Payables() {
         <div className="kpi"><div className="k">Confirmed, ready to pay</div><div className="v">{money2(sum(ready))}</div></div>
         <div className="kpi"><div className="k">In an open payment run</div><div className="v">{money2(sum(data.invoices.filter((i) => i.status === 'scheduled')))}</div></div>
       </div>
-      <Tabs tabs={[['invoices', 'Crew invoices'], canPay && ['runs', 'Payment runs'], canPay && ['1099', '1099 totals']].filter(Boolean)} value={tab} onChange={setTab} />
+      <Tabs tabs={[['invoices', 'Crew invoices'], ['fees', `Inspection fees${(fees.data || []).some((f) => f.status === 'done' && !f.fee_paid_at) ? ` (${(fees.data || []).filter((f) => f.status === 'done' && !f.fee_paid_at).length})` : ''}`], canPay && ['runs', 'Payment runs'], canPay && ['1099', '1099 totals']].filter(Boolean)} value={tab} onChange={setTab} />
       {tab === 'invoices' && <>
         <div className="row"><select className="input" style={{ width: 240 }} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Status"><option value="open">Not paid yet</option><option value="all">All</option>{Object.entries(CREW_INV_STATUS).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></div>
         {!rows.length ? <Empty>No crew invoices here. One is created each time a completed work order is approved.</Empty> : (
@@ -63,6 +65,18 @@ export function Payables() {
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Run</th><th>Pay date</th><th>Status</th><th>Paid by</th><th className="num">Total</th></tr></thead>
           <tbody>{data.runs.map((r) => <tr key={r.id} className="click" onClick={() => setDlg({ run: r })}><td><strong>Run {r.number}</strong></td><td>{fmtDate(r.pay_date)}</td><td>{r.status === 'paid' ? <Pill color="#16803C">Paid {fmtDate(r.paid_at)}</Pill> : <Pill color="#B45309">Open</Pill>}</td>
             <td>{[r.method, r.reference].filter(Boolean).join(' · ')}</td><td className="num">{money2(r.total)}</td></tr>)}</tbody></table></div>))}
+      {tab === 'fees' && (fees.loading && !fees.data ? <Loading /> : !(fees.data || []).length ? <Empty>No inspection fees yet. A pre-work or post-work inspection walked by a crew or individual carries the fee set in Settings.</Empty> : (
+        <div className="stack">
+          <div className="grid2"><div className="kpi"><div className="k">Signed off, fee not paid</div><div className="v">{money2(feeSum(fees.data.filter((f) => f.status === 'done' && !f.fee_paid_at)))}</div></div>
+            <div className="kpi"><div className="k">Scheduled, not walked yet</div><div className="v">{money2(feeSum(fees.data.filter((f) => f.status !== 'done')))}</div></div></div>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Inspection</th><th>Job</th><th>Walked by</th><th>Status</th><th className="num">Fee</th><th /></tr></thead>
+            <tbody>{fees.data.map((f) => <tr key={f.id}><td>{f.kind === 'pre' ? 'Pre-work' : 'Post-work'}{f.work_order && <> · <Link to={`/work-orders/${f.work_order_id}`}>{f.work_order}</Link></>}</td><td><Link to={`/jobs/${f.job_id}`}>{f.job}</Link></td>
+              <td>{f.who}{f.crew && <div className="small muted">{f.crew}</div>}</td>
+              <td>{f.fee_paid_at ? <Pill color="#16803C">Paid {fmtDate(f.fee_paid_at)}</Pill> : f.status === 'done' ? <Pill color="#B45309">Signed off {fmtDate(f.signed_at)}, to pay</Pill> : <Pill>Scheduled {fmtDate(f.scheduled_for)}</Pill>}</td>
+              <td className="num">{money2(f.fee)}</td>
+              <td className="num">{canPay && f.status === 'done' && !f.fee_paid_at && <button className="btn small" onClick={async () => { try { await rpc('work_inspection_fee_paid', { p_id: f.id }); toast('Fee marked paid'); fees.reload() } catch (e) { toast(e.message, 'bad') } }}>Mark paid</button>}</td></tr>)}</tbody></table></div>
+          <p className="small muted" style={{ margin: 0 }}>Inspection fees are paid apart from crew invoices and are not in payment runs or the 1099 totals yet.</p>
+        </div>))}
       {tab === '1099' && <div className="stack">
         <div className="row"><label className="row">Year <select className="input" style={{ width: 110 }} value={year} onChange={(e) => setYear(Number(e.target.value))}>{[0, 1, 2, 3].map((n) => <option key={n}>{new Date().getFullYear() - n}</option>)}</select></label>
           <span className="muted small">Reporting threshold: {money2(s.company.ten99_threshold)} (Settings › Crew pay). Confirm the current threshold and filing rules with your CPA.</span></div>

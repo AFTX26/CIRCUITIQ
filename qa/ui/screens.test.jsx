@@ -383,6 +383,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     click(v.container, 'Contracts'); await shows(v, 'No contracts yet'); click(v.container, 'New contract'); d = await dialog()
     click(d, 'Create draft'); await waitFor(() => expect([...document.querySelectorAll('[role=dialog] textarea')].length).toBe(1))
     d = await dialog(); fireEvent.change(d.querySelector('textarea'), { target: { value: 'Agreement between Acme Electric and Bluebonnet Homes for 30 Wren Ct, on the terms of the signed proposal.' } }); click(d, 'Save')
+    await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull()); await waitFor(async () => expect((await admin("select count(*)::int n from contracts where body like '%on the terms of the signed proposal%'"))[0].n).toBe(1), { timeout: 8000 })   // the edit has to be saved before it is sent
     await shows(v, 'Read it through, then send it for signature.'); click(v.container, 'Send for signature'); await shows(v, 'Sent; not opened yet.')
     const token = v.container.querySelector('input[aria-label="Contract link"]').value.split('/sign/')[1]
     v.done(); cleanup()
@@ -476,6 +477,15 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await admin("insert into work_inspections (company_id, job_id, work_order_id, kind, assigned_to, scheduled_for) select w.company_id, w.job_id, w.id, 'pre', (select id from profiles where email = 'lead1@crew.test'), now() from work_orders w where w.id = $1", [ID.wo])
     v = await open('lead1', `/crew/takeoff/${ID.job}`); await shows(v, 'Undo'); await v.check(['Count', 'Perimeter'], ['You can look at this takeoff', 'New item']); v.done(); cleanup()
     await admin("delete from work_inspections where kind = 'pre'"); await admin('delete from takeoff_sheets where job_id = $1', [ID.job]); await admin("delete from takeoff_items where name = 'Panels'"); await admin("delete from job_files where path like '%/tk.pdf'")
+  })
+  it('inspection fees: the office sees what is owed and marks it paid; the crew sees it on their pay screen', async () => {
+    await admin("insert into work_inspections (company_id, job_id, work_order_id, kind, assigned_to, scheduled_for, fee, status, signed_name, signed_at, photos) select w.company_id, w.job_id, w.id, 'post', (select id from profiles where email = 'lead2@crew.test'), now(), 150, 'done', 'Lee Lead', now(), '[]' from work_orders w where w.id = $1", [ID.wo])
+    let v = await open('owner', '/payables'); await shows(v, 'Inspection fees (1)'); await v.tab('Inspection fees (1)', ['Signed off, fee not paid', '$150.00', 'Lee Lead', 'Post-work', 'to pay', 'Lot 14 Sage Meadow'])
+    click(v.container, 'Mark paid'); await shows(v, 'Paid '); await v.check([], ['Mark paid']); v.done(); cleanup()
+    await see('pm', '/payables', ['Inspection fees'], ['Mark paid'])
+    v = await open('lead2', '/crew/pay'); await shows(v, 'Inspection fees'); await v.check(['Post-work inspection', '$150.00 paid', 'Lot 14 Sage Meadow']); v.done(); cleanup()
+    await see('lead1', '/crew/pay', [], ['Inspection fees'])
+    await admin("delete from work_inspections where kind = 'post' and fee = 150 and signed_name = 'Lee Lead'")
   })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
