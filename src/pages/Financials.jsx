@@ -8,6 +8,7 @@ import { Crud, Filters, Loading, PageHead, Tabs, cell, matches } from '../compon
 import { Empty, Field, Icon, Modal, Pill, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
 import { fmtDate, money2, todayISO } from '../lib/format'
+import { Bank } from './Bank'
 
 const TYPES = { bank: 'Bank account', credit_card: 'Credit card', asset: 'Other asset', liability: 'Liability', equity: 'Equity', income: 'Income', cogs: 'Job cost', expense: 'Overhead expense' }
 const PH = { other: 'No phase', rough: 'Rough-in', trim: 'Trim', service: 'Service' }
@@ -24,8 +25,9 @@ export function Financials() {
   return (
     <div className="stack">
       <PageHead title="Financials" sub="The company’s books, on the accrual method: a bill counts as a cost on the date on it, whenever it is paid." />
-      <Tabs tabs={[['bills', 'Bills and receipts'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'bills' ? {} : { tab: t })} />
+      <Tabs tabs={[['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'bills' ? {} : { tab: t })} />
       {tab === 'bills' && <Bills data={data} can={can} cost={cost} pay={pay} reload={reload} company={s.company.id} />}
+      {tab === 'bank' && <Bank />}
       {tab === 'vendors' && <Crud title="Vendors" table="vendors" order="name" asc noun="vendor" canWrite={can} canDelete={false} onChange={reload} empty="Add the supply houses, rental yards and anyone else you get bills from."
         fields={[{ key: 'name', label: 'Vendor', required: true, span2: true }, { key: 'contact', label: 'Contact' }, { key: 'phone', label: 'Phone', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'terms_days', label: 'Days to pay', type: 'number', default: 30, hint: 'sets a bill’s due date' },
           { key: 'default_account_id', label: 'Usually charged to', type: 'select', options: cost.map((a) => [a.id, `${a.code} ${a.name}`]) }, { key: 'address', label: 'Address', span2: true }, { key: 'notes', label: 'Notes', type: 'textarea' }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}

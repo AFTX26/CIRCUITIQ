@@ -510,6 +510,31 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('sched', '/financials', ['Not available'])
     await admin('delete from bills'); await admin("delete from vendors where name = 'Elliott Electric Supply'")
   })
+  it('bank statements: an OFX file is imported, one line matches by itself, one is matched to an open bill, one is entered as a cost', async () => {
+    await see('owner', '/financials?tab=bank', ['Import this account’s statement', 'Operating checking', 'Import a statement', 'Nothing imported for this account yet'])
+    const one = async (sql) => (await admin(sql))[0]
+    const { co } = await one("select company_id as co from profiles where email = 'owner@a.test'")
+    await admin("insert into vendors (company_id, name, default_account_id) select $1, 'Elliott Electric Supply', id from fin_accounts where company_id = $1 and sys = 'materials'", [co])
+    await admin("insert into bills (company_id, vendor_id, number, bill_date, due_date, total, status, paid_on, paid_account_id) select $1, v.id, x.n, '2026-11-20', '2026-12-20', x.t, x.s, x.p, case when x.p is not null then (select id from fin_accounts where company_id = $1 and code = '1000') end from vendors v, (values ('A1', 500, 'paid', date '2026-12-01'), ('A2', 310.55, 'open', null)) x(n, t, s, p) where v.company_id = $1 and v.name = 'Elliott Electric Supply'", [co])
+    await admin("insert into bill_lines (company_id, bill_id, account_id, amount) select b.company_id, b.id, (select id from fin_accounts where company_id = b.company_id and sys = 'materials'), b.total from bills b where b.company_id = $1", [co])
+    const ofx = '<OFX><STMTTRN><TRNTYPE>CHECK<DTPOSTED>20261202<TRNAMT>-500.00<FITID>F1<CHECKNUM>1042<NAME>CHECK 1042</STMTTRN><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261203<TRNAMT>-310.55<FITID>F2<NAME>ELLIOTT ELECTRIC</STMTTRN><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261203<TRNAMT>-64.20<FITID>F3<NAME>QT 4412 FUEL</STMTTRN></OFX>'
+    let v = await open('owner', '/financials?tab=bank'); await shows(v, 'Import a statement')
+    const file = new File([ofx], 'december.qfx', { type: 'application/x-ofx' }); file.text = async () => ofx
+    fireEvent.change(v.container.querySelector('input[type=file]'), { target: { files: [file] } })
+    let d = await dialog(); await waitFor(() => expect(d.textContent).toContain('Import 3 lines')); expect(d.textContent).toContain('$874.75 out in 3'); expect(d.textContent).toContain('QT 4412 FUEL')
+    click(d, 'Import 3 lines'); await shows(v, 'Bill: Elliott Electric Supply A2')
+    await v.check(['To review', 'not paid yet; matching marks it paid', 'Nothing in the books for this amount', 'Enter what it was for', 'Set aside', '1 by themselves'], ['CHECK 1042'])   // the check matched by itself, so it isn't waiting
+    click(v.container, 'Match'); await waitFor(() => expect(v.container.textContent).not.toContain('Bill: Elliott Electric Supply A2'))
+    click(v.container, 'Enter what it was for'); d = await dialog(); expect(d.textContent).toContain('$64.20 out')
+    const acct = d.querySelector('select'); fireEvent.change(acct, { target: { value: [...acct.options].find((o) => o.textContent.includes('Vehicle and fuel')).value } })
+    await waitFor(() => expect(d.textContent).toContain('New vendor’s name')); fireEvent.change(d.querySelector('input[placeholder="QuikTrip"]'), { target: { value: 'QuikTrip' } }); click(d, 'Save')
+    await shows(v, 'Nothing left to review'); fireEvent.change(v.container.querySelector('select[aria-label="Show"]'), { target: { value: 'matched' } })
+    await shows(v, 'Matched by itself'); await v.check(['CHECK 1042', 'Receipt: QuikTrip · Vehicle and fuel', 'Bill: Elliott Electric Supply A2', 'Undo']); v.done(); cleanup()
+    expect((await one("select status, paid_on::text from bills where number = 'A2'"))).toEqual({ status: 'paid', paid_on: '2026-12-03' })
+    expect(await one("select b.kind, b.total::float as total, b.status from bills b join vendors v on v.id = b.vendor_id where v.name = 'QuikTrip'")).toEqual({ kind: 'receipt', total: 64.2, status: 'paid' })   // the receipt it made is with the bills
+    await see('pm', '/financials?tab=bank', ['Matched'], ['Import a statement', 'Undo'])
+    await admin('delete from bank_txns'); await admin('delete from bank_imports'); await admin('delete from bills'); await admin("delete from vendors where name in ('Elliott Electric Supply', 'QuikTrip')")
+  })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
     click(v.container, 'Add an individual'); const d = await dialog()
