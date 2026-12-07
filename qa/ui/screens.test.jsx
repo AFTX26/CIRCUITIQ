@@ -233,7 +233,7 @@ describe('sample data, clicked through', () => {
     await v.tab('Billing', ['Rough-in draw (50%)', 'Paid']); v.done(); cleanup()
 
     const [wo] = await admin("select w.id from work_orders w join jobs j on j.id = w.job_id where j.name = 'Lot 7 Cedar Ridge'")
-    await see('sampleowner', `/work-orders/${wo.id}`, ['The crew marked this complete', 'Extra recessed can', 'Buyer added four cans in the game room.', '$1,904.00'])
+    await see('sampleowner', `/work-orders/${wo.id}`, ['Payment requested', 'Photos with the request', 'Extra recessed can', 'Buyer added four cans in the game room.', '$1,904.00'])
     await see('samplepm', '/', ['You’re looking at sample data', 'The owner can remove it under Settings.'])
 
     v = await open('sampleowner', '/settings?tab=sample')
@@ -433,6 +433,13 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('lead2', '/crew', [], ['Open work you can take'])
     await admin('delete from wo_offers'); await admin('delete from work_orders where id = $1', [w.id])
   })
+  it('a pre-work walk is scheduled on a work order that hasn’t started', async () => {
+    const [w] = await admin("select id, status from work_orders where id = $1", [ID.wo2]); await admin("update work_orders set status = 'scheduled' where id = $1", [ID.wo2])
+    const v = await open('owner', `/work-orders/${ID.wo2}`); await shows(v, 'Pre-work walk'); await v.check(['mark the rooms, take the before photos'], ['Photos with the request'])
+    click(v.container, 'Schedule the pre-work walk'); const d = await dialog(); const sel = d.querySelector('select'); fireEvent.change(sel, { target: { value: [...sel.options].find((o) => o.textContent.includes('Lee Lead')).value } })
+    click(d, 'Schedule'); await shows(v, 'Pre-work inspection · Lee Lead'); await v.check(['Inspection fee $150.00'], ['Schedule the pre-work walk']); v.done()
+    await admin("delete from work_inspections where kind = 'pre'"); await admin('update work_orders set status = $2 where id = $1', [ID.wo2, w.status])
+  })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
     click(v.container, 'Add an individual'); const d = await dialog()
@@ -469,16 +476,16 @@ describe('the crew flow, clicked through', () => {
     let v = await open('lead1', `/crew/work-orders/${wo}`)
     await v.check(['Answer by', '$1,100.00', '2,200 sq ft under roof', '15 Sage Meadow Ln', 'Propose another date', 'Decline'])
     click(v.container, 'Accept'); click(await dialog(), 'Accept')
-    await shows(v, 'Mark complete')
+    await shows(v, 'Request payment')
     await v.check(['Scheduled', 'Tick every checklist item first.'])
     for (const box of v.container.querySelectorAll('.checklist input')) fireEvent.click(box)
     await waitFor(() => expect(v.container.textContent).not.toContain('Tick every checklist item first.'))
-    click(v.container, 'Mark complete')
-    await shows(v, 'Waiting for the office to approve')
+    click(v.container, 'Request payment')
+    await shows(v, 'You requested payment on')
     await v.check(); v.done(); cleanup()
 
     v = await open('pm', `/work-orders/${wo}`)
-    await v.check(['The crew marked this complete', 'Lot 15 Sage Meadow'])
+    await v.check(['Payment requested', 'Photos with the request', 'Post-work inspection', 'Lot 15 Sage Meadow'])
     click(v.container, 'Approve'); click(await dialog(), 'Approve and create the crew invoice')
     await shows(v, 'Approved, invoiced')
     await v.check(['Crew invoice', 'Waiting for crew to confirm']); v.done(); cleanup()

@@ -74,7 +74,7 @@ export function CrewHome() {
         {!coming.length && <p className="muted">Nothing scheduled. New work orders show up here and you get a notice.</p>}
         {coming.map((w) => <WoCard key={w.id} w={w} note={w.status === 'rework' ? <span className="bad">Rework: {w.rework_reason}</span> : w.status === 'date_proposed' ? `You offered ${fmtDate(w.proposed_start)}. Waiting for the office.` : w.scheduled_start ? <span className={w.scheduled_start <= today ? 'good' : ''}>{w.scheduled_start === today ? 'Starts today' : `Start ${fmtDate(w.scheduled_start)}`}{w.scheduled_end && w.scheduled_end !== w.scheduled_start && `, finish ${fmtDate(w.scheduled_end)}`}</span> : 'Accepted. The office is setting the date.'} />)}
       </section>
-      {waiting.length > 0 && <section className="stack gap-s"><h2>Waiting on the office</h2>{waiting.map((w) => <WoCard key={w.id} w={w} note={`Marked complete ${fmtDate(dayISO(w.completed_at))}. Waiting for approval.`} />)}</section>}
+      {waiting.length > 0 && <section className="stack gap-s"><h2>Waiting on the office</h2>{waiting.map((w) => <WoCard key={w.id} w={w} note={`Payment requested ${fmtDate(dayISO(w.completed_at))}. Waiting on the inspection and approval.`} />)}</section>}
       {done.length > 0 && <section className="stack gap-s"><h2>Recently approved</h2>{done.map((w) => <WoCard key={w.id} w={w} />)}</section>}
     </>
   )

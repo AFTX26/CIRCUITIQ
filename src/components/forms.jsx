@@ -163,7 +163,7 @@ export function PageHead({ title, sub, children }) {
 export const WORDS = {
   created: 'Created', sent: 'Sent to the crew', accepted: 'Accepted by the crew', declined: 'Declined by the crew', expired: 'No answer in time', date_proposed: 'Crew proposed another date',
   date_confirmed: 'Proposed date confirmed', date_not_confirmed: 'Proposed date not confirmed', scheduled: 'Scheduled', reassigned: 'Reassigned to another crew', voided: 'Voided',
-  completed: 'Marked complete by the crew', rework: 'Sent back for rework', approved: 'Approved', adder_added: 'Adder added', adder_requested: 'Extra requested by the crew',
+  completed: 'Finished; payment requested', rework: 'Sent back for rework', approved: 'Approved', adder_added: 'Adder added', adder_requested: 'Extra requested by the crew',
   adder_approved: 'Extra approved', adder_rejected: 'Extra not approved', backcharged: 'Backcharge', revised: 'Revised for new square footage', invoice_confirmed: 'Invoice confirmed, lien waiver signed',
   paid: 'Paid', holdback_released: 'Holdback released', note: 'Note', sqft_revised: 'Square footage revised', pay_app_submitted: 'Pay application submitted',
   change_order_approved: 'Change order approved', change_order_declined: 'Change order declined', change_order_completed: 'Change order closed out', change_order_reopened: 'Change order reopened', call: 'Call', email: 'Email', text: 'Text message', meeting: 'Meeting',

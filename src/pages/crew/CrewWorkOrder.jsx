@@ -5,10 +5,11 @@ import { Link, useParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../../lib/db'
 import { FormModal, History, Loading, Status } from '../../components/forms'
 import { BackLink, Field, Icon, Modal, askConfirm, useToast } from '../../components/ui'
+import { payDate } from './CrewPortal'
 import { useSession } from '../../lib/session'
 import { preparePhoto } from '../../lib/photo'
 import { WO_PHASES, WO_STATUS } from '../../lib/constants'
-import { fmtDate, fmtDateTime, money2, todayISO } from '../../lib/format'
+import { fmtDate, fmtDateTime, money2, todayISO, dayISO } from '../../lib/format'
 import { PayBreakdown } from '../WorkOrderDetail'
 
 // One tap: camera, then the photo is on the job with this work order, the time and who took it.
@@ -58,7 +59,7 @@ export function CrewWorkOrder() {
     for (const f of list) await act(toast, async () => { const up = await uploadFile(`${s.company.id}/wo/${id}`, f); await q(db('work_order_files').insert({ work_order_id: id, kind: 'photo', ...up })) })
     setBusy(false); reload()
   }
-  const complete = async () => { await saving.current; if (await act(toast, () => rpc('wo_complete', { p_id: id, p_note: note }), 'Marked complete. The office will review it.')) done() }
+  const complete = async () => { await saving.current; if (await act(toast, () => rpc('wo_complete', { p_id: id, p_note: note }), 'Payment requested. The office reviews the photos and schedules the inspection.')) done() }
   const st = w.status; const working = ['scheduled', 'rework'].includes(st); const allDone = checks.every(Boolean)
   const plans = data.files.filter((f) => f.kind !== 'photo'); const photos = data.files.filter((f) => f.kind === 'photo')
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([w.address, w.city].filter(Boolean).join(', '))}`
@@ -76,7 +77,7 @@ export function CrewWorkOrder() {
       {st === 'date_proposed' && <div className="callout">You offered to start {fmtDate(w.proposed_start)}. Waiting for the office to confirm.</div>}
       {st === 'accepted' && <div className="callout good">Accepted. The office will set the date.</div>}
       {st === 'rework' && <div className="callout bad"><strong>Rework needed:</strong> {w.rework_reason}</div>}
-      {st === 'complete' && <div className="callout good">You marked this complete on {fmtDateTime(w.completed_at)}. Waiting for the office to approve.</div>}
+      {st === 'complete' && <div className="callout good">You requested payment on {fmtDateTime(w.completed_at)}. Next: the office reviews your photos and the post-work inspection is walked. Once it is signed off, expect payment {fmtDate(dayISO(payDate(w.completed_at)))}.</div>}
       {['declined', 'expired', 'void'].includes(st) && <div className="callout warn">{st === 'declined' ? 'You declined this work order.' : st === 'expired' ? 'The time to answer ran out.' : 'The office canceled this work order.'}</div>}
       {['invoiced', 'paid'].includes(st) && <div className="callout good">Approved{st === 'paid' ? ' and paid' : ''}. See the invoice under Pay.</div>}
 
@@ -107,9 +108,10 @@ export function CrewWorkOrder() {
         {!photos.length ? <p className="muted">Add photos of the finished work{s.company?.require_photos_on_complete ? ' (required to mark it complete)' : ''}.</p> : <div className="photos">{photos.map((f) => <button key={f.id} className="ph link-btn" style={{ textAlign: 'left' }} onClick={() => act(toast, () => openFile(f.path))}>{f.name}<span className="faint">{fmtDate(f.created_at)}</span></button>)}</div>}
       </div>}
       {working && <div className="card stack">
-        <h2>Finished?</h2>
+        <h2>Finished? Request payment</h2>
+        <p className="small muted" style={{ margin: 0 }}>This sends your finished photos, room by room, and the photos from when you arrived to the office. Work finished by Wednesday is paid the Friday of the following week, after the post-work inspection is signed off.</p>
         <Field label="Note for the office" hint="optional"><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        <button className="btn good big" disabled={!allDone} onClick={complete}>Mark complete</button>
+        <button className="btn good big" disabled={!allDone} onClick={complete}>Request payment</button>
         {!allDone && <p className="small muted" style={{ margin: 0 }}>Tick every checklist item first.</p>}
       </div>}
       {['scheduled', 'complete', 'rework', 'invoiced', 'paid'].includes(st) && <div className="card stack"><h2>Photos and the plan</h2>
