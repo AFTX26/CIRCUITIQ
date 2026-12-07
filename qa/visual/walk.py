@@ -42,6 +42,28 @@ async def main():
         assert 'Calibrated' in await pg.inner_text('.tw-scale > button')
         tot = await pg.inner_text('.tw-totals'); m = re.search(r'Under roof\s*([\d,]+) sq ft', tot); after = int(m.group(1).replace(',', '')); want = 20 * 20 * (0.43 * tb['height']) / (0.42 * tb['width']); assert after != before and abs(after - want) / want < 0.03, f'calibrating 20 ft across re-measures the area: {before} -> {after}, expected about {want:.0f}'
         await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(500); assert await pg.locator('.tw-shape polyline').count() == 0, 'undo takes back the last thing measured'
+        # find all like this: count one fan symbol, let it find the other five, accept them
+        await pg.click('.tw-item:has-text("Ceiling fan boxes")'); await pg.mouse.click(*ta(0.25, 0.60)); await pg.wait_for_timeout(500)
+        await pg.keyboard.press('v'); await pg.mouse.click(*ta(0.25, 0.60)); await pg.click('.tw-selected button:has-text("Find all like this")'); await pg.wait_for_selector('.tw-find')
+        await pg.click('.tw-find button:has-text("Find")'); await pg.wait_for_selector('.tw-review', timeout=30000); await pg.wait_for_timeout(300)
+        n = await pg.locator('.tw-sug').count(); assert n == 5, f'the other five fan symbols are suggested, found {n}'
+        tot = await pg.inner_text('.tw-totals'); assert '1 EA' in tot and 'Suggestions to review' in tot and '% sure' in tot, 'suggestions do not count yet'
+        await pg.screenshot(path=f'{out}/takeoff-find.png')
+        await pg.click('.tw-rev-no >> nth=0'); await pg.wait_for_timeout(400); await pg.click('.tw-review button:has-text("Accept all 4")'); await pg.wait_for_selector('.tw-review', state='detached')
+        tot = await pg.inner_text('.tw-totals'); assert '5 EA' in tot, 'four accepted and one rejected leaves five fans'
+        # a detail at a different scale: a distance drawn inside it measures at half the sheet's
+        await pg.click('.tw-item:has-text("Home runs")'); await pg.mouse.click(*ta(0.30, 0.70)); await pg.mouse.click(*ta(0.40, 0.70)); await pg.wait_for_timeout(500)
+        lf1 = re.search(r'Home runs.*?([\d.]+) LF\s*([\d.]+) LF', await pg.inner_text('.tw-totals'), re.S); assert lf1, 'a run before the detail box'
+        await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(400)
+        await pg.click('.tw-scale > button'); await pg.click('.tw-pop button:has-text("A detail at a different scale")')
+        a0 = ta(0.27, 0.64); a1 = ta(0.47, 0.78); await pg.mouse.move(*a0); await pg.mouse.down(); await pg.mouse.move(*a1, steps=6); await pg.mouse.up()
+        await pg.wait_for_selector('[role=dialog]:has-text("Scale for this detail")'); await pg.select_option('[role=dialog] select', label='1" = 1\'-0"'); await pg.click('[role=dialog] button:has-text("Use this scale")'); await pg.wait_for_selector('.tw-page rect.tw-zone')
+        await pg.click('.tw-item:has-text("Home runs")'); await pg.mouse.click(*ta(0.30, 0.70)); await pg.mouse.click(*ta(0.40, 0.70)); await pg.wait_for_timeout(500)
+        lf2 = re.search(r'Home runs.*?([\d.]+) LF\s*([\d.]+) LF', await pg.inner_text('.tw-totals'), re.S); assert lf2 and float(lf2.group(2)) < float(lf1.group(2)) * 0.6, f'inside the detail it measures at the detail scale: {lf1.group(2)} then {lf2.group(2)}'
+        async with pg.expect_download() as dl:
+            await pg.click('.tw-totals button:has-text("Marked-up plans")')
+        d = await dl.value; assert d.suggested_filename.endswith('.pdf') and 'takeoff' in d.suggested_filename; await d.save_as(f'{out}/marked.pdf')
+        await pg.wait_for_selector('.toast:has-text("saved to the job")', timeout=20000)
         await pg.screenshot(path=f'{out}/takeoff-calibrated.png')
         await pg.goto(f'http://localhost:4188/jobs/{job}?tab=walk', wait_until='networkidle')
         await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)

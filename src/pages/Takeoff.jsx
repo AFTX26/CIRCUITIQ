@@ -4,11 +4,14 @@
 // totals update as you go, feed the square feet under roof and the material order sheet, and export to a spreadsheet.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { db, q, rpc, fileUrl, act } from '../lib/db'
+import { db, q, rpc, fileUrl, act, uploadFile } from '../lib/db'
 import { Loading } from '../components/forms'
 import { Field, Icon, Modal, askConfirm, useToast } from '../components/ui'
 import { pdfjs } from './Walkthrough'
-import { COLORS, FACTOR_FIELDS, KINDS, SCALES, centroid, constrain, describeFactors, dist, findScaleInText, fmtFeet, fmtQty, measure, paperOf, parseFeet, pathLength, polyArea, snap, suggestLabel, totals } from '../lib/takeoff'
+import { COLORS, FACTOR_FIELDS, KINDS, SCALES, centroid, constrain, describeFactors, dist, findScaleInText, fmtFeet, fmtQty, isSuggested, measure, paperOf, parseFeet, pathLength, polyArea, snap, suggestLabel, totals } from '../lib/takeoff'
+import { findOnSheet } from '../lib/findLike'
+import { markedPdf } from '../lib/takeoffExport'
+import { useSession } from '../lib/session'
 import '../styles/takeoff.css'
 
 const TOOLS = [['select', 'Select', 'V'], ['count', 'Count', 'C'], ['area', 'Area', 'A'], ['length', 'Distance', 'D'], ['perimeter', 'Perimeter', 'P']]
@@ -23,6 +26,7 @@ const sheetName = (s) => s?.sheet_no || `Page ${s?.page}`
 const cleanLabel = (l) => String(l || '').replace(/ \(from the sheet\)$/, '')
 const round = (p) => [Number(p[0].toFixed(2)), Number(p[1].toFixed(2))]
 const minPts = { area: 3, perimeter: 2, length: 2, calibrate: 2 }
+const boxOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) })
 
 export function Takeoff() {
   const { id } = useParams(); const where = useLocation().pathname; const toast = useToast()
@@ -46,11 +50,12 @@ function useLoad2(load, deps) {
 }
 
 function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, setItems, toast, reload }) {
-  const can = data.can_edit
+  const can = data.can_edit; const session = useSession()
   const [file, setFile] = useState(data.files[0]), [doc, setDoc] = useState(null), [docErr, setDocErr] = useState(''), [page, setPage] = useState(1)
   const [size, setSize] = useState(null), [zoom, setZoom] = useState(0), [tool, setTool] = useState('select'), [active, setActive] = useState({}), [draft, setDraft] = useState(null), [hover, setHover] = useState(null)
   const [sel, setSel] = useState(null), [hidden, setHidden] = useState({}), [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 900), [rightOpen, setRightOpen] = useState(() => window.innerWidth > 900)
   const [calib, setCalib] = useState(null), [labelEdit, setLabelEdit] = useState(false), [itemEdit, setItemEdit] = useState(null), [busy, setBusy] = useState(false)
+  const [zoneDraft, setZoneDraft] = useState(null), [zoneAsk, setZoneAsk] = useState(null), [find, setFind] = useState(null), [reviewAt, setReviewAt] = useState(null), [exporting, setExporting] = useState(false)
   const wrap = useRef(null), canvas = useRef(null), undo = useRef([]), shift = useRef(false), pan = useRef(null), renderTask = useRef(null)
 
   // ---------------------------------------------------------------- the plan
@@ -60,12 +65,12 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
       .then((d) => live && setDoc(d), (e) => live && setDocErr(/pdf/i.test(file.name) ? `The plan couldn’t be opened. ${e?.message || ''}` : 'Takeoff works on PDF plans. Upload the plan as a PDF.'))
     return () => { live = false; task?.destroy?.() }
   }, [file.path])
-  const fileSheets = useMemo(() => Array.from({ length: doc?.numPages || 0 }, (_, i) => sheets.find((s) => s.file_path === file.path && s.page === i + 1) || { page: i + 1, file_path: file.path, sheet_no: '', title: '', scale: null, scale_label: '' }), [doc, sheets, file.path])
+  const fileSheets = useMemo(() => Array.from({ length: doc?.numPages || 0 }, (_, i) => sheets.find((s) => s.file_path === file.path && s.page === i + 1) || { page: i + 1, file_path: file.path, sheet_no: '', title: '', scale: null, scale_label: '', zones: [] }), [doc, sheets, file.path])
   const sheet = fileSheets[page - 1] || null
   const saveSheet = useCallback(async (patch, okMsg) => {
     try {
       const sid = await rpc('takeoff_sheet_save', { p_job: id, p: { file_path: file.path, page, ...patch } })
-      setSheets((all) => { const cur = all.find((s) => s.id === sid); const next = { ...(cur || { id: sid, file_path: file.path, page, sheet_no: '', title: '', scale: null, scale_label: '', scale_method: '' }), ...(patch.auto && cur ? {} : patch) }; delete next.auto; return cur ? all.map((s) => (s.id === sid ? next : s)) : [...all, next] })
+      setSheets((all) => { const cur = all.find((s) => s.id === sid); const next = { ...(cur || { id: sid, file_path: file.path, page, sheet_no: '', title: '', scale: null, scale_label: '', scale_method: '', zones: [] }), ...(patch.auto && cur ? {} : patch) }; delete next.auto; return cur ? all.map((s) => (s.id === sid ? next : s)) : [...all, next] })
       if (okMsg) toast(okMsg); return sid
     } catch (e) { toast(e.message, 'bad'); return null }
   }, [id, file.path, page, setSheets, toast])
@@ -75,7 +80,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     let live = true
     doc.getPage(page).then(async (pg) => {
       const vp = pg.getViewport({ scale: 1 }); if (!live) return
-      setSize({ w: vp.width, h: vp.height }); setDraft(null); setSel(null)
+      setSize({ w: vp.width, h: vp.height }); setDraft(null); setSel(null); setFind(null); setZoneDraft(null)
       if (!can || sheets.some((s) => s.file_path === file.path && s.page === page)) return
       let label = {}, found = null
       try {
@@ -138,7 +143,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const removeMark = async (mid) => { if (await act(toast, () => rpc('takeoff_mark_delete', { p_id: mid }))) { setMarks((all) => all.filter((x) => x.id !== mid)); setSel(null) } }
   const addCount = async (p) => {
     const it = itemFor('count'); if (!it) return toast('Add a count item first.', 'bad')
-    const cur = sheetMarks.find((m) => m.kind === 'count' && m.item_id === it.id)
+    const cur = sheetMarks.find((m) => m.kind === 'count' && m.item_id === it.id && !isSuggested(m))
     if (cur) { const prev = cur.points; if (await saveMark({ id: cur.id, points: [...cur.points, p] })) undo.current.push({ id: cur.id, points: prev }) }
     else { const mid = await saveMark({ item_id: it.id, points: [p] }); if (mid) undo.current.push({ id: mid }) }
     return null
@@ -157,8 +162,44 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     if (u.points) await saveMark({ id: u.id, points: u.points }); else await removeMark(u.id)
     return null
   }
-  const pickTool = (k) => { setDraft(null); setHover(null); setSel(null); setTool(k) }
+  const pickTool = (k) => { setDraft(null); setHover(null); setSel(null); setFind(null); setZoneDraft(null); setTool(k) }
   const startCalibrate = () => { setSel(null); setTool('calibrate'); setDraft({ kind: 'calibrate', points: [] }); toast('Click two points a known distance apart') }
+
+  // ---------------------------------------------------------------- find all like this, and its suggestions
+  const suggestions = marks.filter(isSuggested)
+  const startFind = (itemId, at) => { setDraft(null); setSel(null); setFind((f) => ({ itemId, at, box: f?.box || 36, busy: false })) }
+  const runFind = async () => {
+    const f = find, it = f && itemById[f.itemId]; if (!f || !it || !doc || !sheet?.id) return
+    setFind({ ...f, busy: true })
+    try {
+      const skip = sheetMarks.filter((m) => m.item_id === it.id && m.kind === 'count').flatMap((m) => m.points)
+      const res = await findOnSheet(doc, file.path, { page_index: page - 1 }, { at: f.at, box: f.box, exclude: [], skip })
+      window.__tkLastFind = { ms: res.ms, found: res.matches.length }
+      if (!res.matches.length) { toast('Nothing else like it on this sheet. Try a bigger or smaller box, or click a cleaner copy of the symbol.'); setFind({ ...f, busy: false }); return }
+      const made = await rpc('takeoff_suggest', { p_sheet: sheet.id, p_item: it.id, p_points: res.matches.slice(0, 300).map((m) => ({ x: m.x, y: m.y, score: m.score })) })
+      setMarks((all) => [...all, ...made]); setFind(null); setRightOpen(true)
+      setReviewAt([...made].sort((a, b) => (a.points[0][1] - b.points[0][1]) || (a.points[0][0] - b.points[0][0]))[0]?.id || null)
+      toast(`${made.length} more found. Accept the right ones; they don’t count until you do.`)
+    } catch (e) { toast(e.message, 'bad'); setFind({ ...f, busy: false }) }
+  }
+  const decide = async (ids, accept) => {
+    if (!ids.length) return
+    try { await rpc('takeoff_suggest_decide', { p_ids: ids, p_accept: accept })
+      setMarks((all) => (accept ? all.map((m) => (ids.includes(m.id) ? { ...m, status: '' } : m)) : all.filter((m) => !ids.includes(m.id))))
+      const left = suggestions.filter((m) => !ids.includes(m.id)); setReviewAt(left.find((m) => m.sheet_id === sheet?.id)?.id || left[0]?.id || null)
+    } catch (e) { toast(e.message, 'bad') }
+  }
+  const exportPdf = async () => {
+    setExporting(true)
+    try {
+      const f = await markedPdf({ file, sheets, marks, items, pdfjs })
+      const url = URL.createObjectURL(f); Object.assign(document.createElement('a'), { href: url, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 4000)
+      let saved = false
+      if (data.can_items) try { const up = await uploadFile(`${session.company.id}/${data.lead ? 'leads' : 'jobs'}/${id}`, f); await q(data.lead ? db('lead_files').insert({ lead_id: id, kind: 'doc', ...up }) : db('job_files').insert({ job_id: id, kind: 'doc', ...up })); saved = true } catch { /* too big or not allowed: the download is still theirs */ }
+      toast(saved ? `Downloaded, and saved to the ${data.lead ? 'project' : 'job'}’s files as “${f.name}”` : `Downloaded “${f.name}”`)
+    } catch (e) { toast(e.message, 'bad') }
+    setExporting(false)
+  }
 
   // ---------------------------------------------------------------- pointer and keys
   const snapPts = useMemo(() => sheetMarks.filter((m) => m.kind !== 'count').flatMap((m) => m.points), [sheetMarks])
@@ -170,6 +211,8 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   }
   const onClick = (e) => {
     if (!can || !zoom || !e.target.closest('.tw-page') || pan.current?.moved) return
+    if (tool === 'zone') return
+    if (find) { if (!find.busy) setFind({ ...find, at: pt(e) }); return }
     if (tool === 'select') { if (!e.target.closest('.tw-shape')) setSel(null); return }
     const p = pt(e)
     if (tool === 'count') { addCount(p); return }
@@ -179,18 +222,23 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     if ((tool === 'length' || tool === 'calibrate') && next.points.length === 2) finishDraft(next); else setDraft(next)
   }
   const onDbl = () => { if (draft && (draft.kind === 'area' || draft.kind === 'perimeter')) finishDraft() }
-  const onDown = (e) => { if (tool === 'select' && !e.target.closest('.tw-shape')) pan.current = { x: e.clientX, y: e.clientY, l: wrap.current.scrollLeft, t: wrap.current.scrollTop, moved: false }; else pan.current = null }
+  const onDown = (e) => { if (tool === 'zone' && zoom && e.target.closest('.tw-page')) { const p = pt(e); setZoneDraft({ from: p, to: p }); return }
+    if (tool === 'select' && !e.target.closest('.tw-shape')) pan.current = { x: e.clientX, y: e.clientY, l: wrap.current.scrollLeft, t: wrap.current.scrollTop, moved: false }; else pan.current = null }
   const onMove = (e) => {
+    if (zoneDraft && e.buttons && e.target.closest('.tw-page')) { setZoneDraft({ ...zoneDraft, to: pt(e) }); return }
     if (pan.current && e.buttons) { const dx = e.clientX - pan.current.x, dy = e.clientY - pan.current.y; if (Math.abs(dx) + Math.abs(dy) > 4) pan.current.moved = true; wrap.current.scrollLeft = pan.current.l - dx; wrap.current.scrollTop = pan.current.t - dy; return }
     if (draft && zoom && e.target.closest('.tw-page')) setHover(pt(e))
   }
+  const onUp = () => { if (!zoneDraft) return; const z = boxOf(zoneDraft.from, zoneDraft.to); setZoneDraft(null); if (z.w > 12 && z.h > 12) setZoneAsk(z); else toast('Drag a box around the detail.') }
   useEffect(() => {
     const down = (e) => {
       if (e.key === 'Shift') shift.current = true
       if (e.target.closest?.('input, textarea, select, [role=dialog]')) return
       const t = TOOLS.find(([, , k]) => k.toLowerCase() === e.key.toLowerCase())
-      if (t && can && !e.ctrlKey && !e.metaKey) pickTool(t[0])
-      else if (e.key === 'Escape') { setDraft(null); setHover(null); setSel(null); if (tool === 'calibrate') setTool('select') }
+      if (reviewAt && can && e.key.toLowerCase() === 'a') decide([reviewAt], true)
+      else if (t && can && !e.ctrlKey && !e.metaKey) pickTool(t[0])
+      else if (e.key === 'Escape') { setDraft(null); setHover(null); setSel(null); setFind(null); setZoneDraft(null); if (tool === 'calibrate' || tool === 'zone') setTool('select') }
+      else if (reviewAt && can && e.key.toLowerCase() === 'r') decide([reviewAt], false)
       else if (e.key === 'Enter') finishDraft()
       else if (e.key === 'Backspace' && draft?.points.length) { e.preventDefault(); setDraft({ ...draft, points: draft.points.slice(0, -1) }) }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && can) { e.preventDefault(); deleteSelected() }
@@ -209,6 +257,9 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const sw = 2 / (zoom || 1), fs = 12 / (zoom || 1)
   const drawMark = (m) => {
     const it = itemById[m.item_id]; if (!it || hidden[it.id]) return null
+    if (isSuggested(m)) { const p = m.points[0]; return (
+      <g key={m.id} className={`tw-sug${reviewAt === m.id ? ' cur' : ''}`} onClick={(e) => { e.stopPropagation(); setReviewAt(m.id); setRightOpen(true) }}>
+        <circle cx={p[0]} cy={p[1]} r={(reviewAt === m.id ? 13 : 10) / zoom} className="tw-sug-ring" strokeWidth={sw} strokeDasharray={`${4 / zoom} ${3 / zoom}`} /></g>) }
     const isSel = sel?.id === m.id, c = it.color, v = measure(m, sheet), pick = tool === 'select' ? ' pick' : ''
     const choose = (dot) => (e) => { if (tool !== 'select') return; e.stopPropagation(); setSel({ id: m.id, dot }) }
     if (m.kind === 'count') return (
@@ -279,7 +330,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
           {TOOLS.map(([k, l, key]) => <button key={k} className={`tw-tool ${tool === k ? 'on' : ''}`} onClick={() => pickTool(k)} title={`${l} (${key})`} aria-pressed={tool === k}>{TOOL_ICON[k]}<span>{l}</span></button>)}
         </div>}
         <div className="tw-right">
-          {can && sheet && <ScaleButton sheet={sheet} paper={paper} onCalibrate={startCalibrate} onPreset={(s) => saveSheet({ scale: s.scale, scale_label: s.label, scale_method: 'preset' }, `Scale set to ${s.label}`)} />}
+          {can && sheet && <ScaleButton sheet={sheet} paper={paper} onCalibrate={startCalibrate} onZone={() => { pickTool('zone'); toast('Drag a box around the detail') }} onPreset={(s) => saveSheet({ scale: s.scale, scale_label: s.label, scale_method: 'preset' }, `Scale set to ${s.label}`)} />}
           <div className="tw-zoom"><button className="icon-btn" onClick={() => zoomAt(zoom / 1.25)} aria-label="Zoom out">−</button><span className="small">{Math.round(zoom * 100)}%</span><button className="icon-btn" onClick={() => zoomAt(zoom * 1.25)} aria-label="Zoom in">+</button>
             <button className="btn small ghost" onClick={fit}>Fit</button></div>
           {can && <button className="btn small ghost" onClick={doUndo} title="Undo (Ctrl+Z)">{Icon.history}<span>Undo</span></button>}
@@ -292,18 +343,21 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
           <aside className="tw-side tw-sheets" aria-label="Sheets">
             {data.files.length > 1 && <select className="input" value={file.id} onChange={(e) => setFile(data.files.find((f) => f.id === e.target.value))} aria-label="Plan set">{data.files.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>}
             {!doc && !docErr && <p className="small muted">Opening the plans…</p>}
-            <ol>{fileSheets.map((s) => { const n = s.id ? marks.filter((m) => m.sheet_id === s.id).length : 0; return (
+            <ol>{fileSheets.map((s) => { const n = s.id ? marks.filter((m) => m.sheet_id === s.id && !isSuggested(m)).length : 0; return (
               <li key={s.page}><button className={`tw-sheet ${s.page === page ? 'on' : ''}`} onClick={() => { setPage(s.page); setZoom(0) }}>
                 <Thumb doc={doc} k={`${file.path}:${s.page}`} page={s.page} />
                 <span><b>{sheetName(s)}</b><span className="small">{s.title}</span><span className="small faint">{s.scale ? cleanLabel(s.scale_label) : 'No scale'}{n ? ` · ${n} marked` : ''}</span></span></button></li>) })}</ol>
           </aside>)}
 
         <div className="tw-stage">
-          <main className={`tw-canvas tool-${tool}${can ? '' : ' view-only'}`} ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onClick={onClick} onDoubleClick={onDbl}>
+          <main className={`tw-canvas tool-${find ? 'count' : tool}${can ? '' : ' view-only'}`} ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onClick={onClick} onDoubleClick={onDbl}>
             {docErr ? <div className="tw-msg">{docErr}</div> : !doc || !sheet || !zoom ? <div className="tw-msg">Opening the plans…</div> : (
               <div className="tw-page" style={{ width: W * zoom, height: H * zoom }}>
                 <canvas ref={canvas} style={{ width: W * zoom, height: H * zoom }} />
                 <svg viewBox={`0 0 ${W} ${H}`} width={W * zoom} height={H * zoom}>
+                  {(sheet.zones || []).map((z, i) => <g key={`z${i}`} pointerEvents="none"><rect x={z.x} y={z.y} width={z.w} height={z.h} className="tw-zone" strokeWidth={sw} /><text x={z.x + 4 / zoom} y={z.y + 14 / zoom} fontSize={fs} className="tw-lbl" style={{ fill: '#7A5AF8' }}>{z.label}</text></g>)}
+                  {zoneDraft && (() => { const z = boxOf(zoneDraft.from, zoneDraft.to); return <rect x={z.x} y={z.y} width={z.w} height={z.h} className="tw-zone" strokeWidth={sw} /> })()}
+                  {find && <rect x={find.at[0] - find.box / 2} y={find.at[1] - find.box / 2} width={find.box} height={find.box} className="tw-find-box" strokeWidth={sw * 1.2} strokeDasharray={`${5 / zoom} ${3 / zoom}`} pointerEvents="none" />}
                   {sheetMarks.filter((m) => m.kind === 'area').map(drawMark)}{sheetMarks.filter((m) => m.kind !== 'area' && m.kind !== 'count').map(drawMark)}{sheetMarks.filter((m) => m.kind === 'count').map(drawMark)}
                   {draft && draftPts.length > 0 && <g pointerEvents="none">
                     {draft.kind === 'area' && draftPts.length > 2 ? <polygon points={draftPts.map((p) => p.join(',')).join(' ')} fill={dc} fillOpacity=".15" stroke={dc} strokeWidth={sw} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />
@@ -315,14 +369,20 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
           {sheet && can && doc && !scaled && tool !== 'calibrate' && <div className="tw-banner">No scale on this sheet yet. Counts work now; for lengths and areas, pick the scale or <button className="link-btn" onClick={startCalibrate}>calibrate it</button>.</div>}
           {sheet && can && scaled && paper?.small && sheet.scale_method !== 'calibrated' && <div className="tw-banner warn">This page is {paper.name}, which is usually a reduced print. A written scale may measure wrong; <button className="link-btn" onClick={startCalibrate}>calibrate it</button> from a known dimension.</div>}
           {!can && <div className="tw-banner">You can look at this takeoff. Measuring is for the office and whoever is assigned the pre-work walk.</div>}
-          {can && tool !== 'select' && <div className="tw-hint">{tool === 'calibrate' ? 'Click two points a known distance apart (a dimension string or a door width).' : `${KINDS[tool].verb}.${tool !== 'count' ? ' Shift keeps lines straight; Backspace takes back a point.' : ''}`}
-            {tool !== 'calibrate' && <> Measuring: <b>{itemFor(tool)?.name || 'no item yet'}</b></>}{draftNow() && <> · <b>{draftNow()}</b></>}
+          {find && <div className="tw-find" role="group" aria-label="Find all like this"><div><b>Find all like this</b> <span className="small">· {itemById[find.itemId]?.name}</span></div>
+            <p className="small" style={{ margin: 0 }}>{find.busy ? 'Looking over the whole sheet…' : 'The dashed box should hold one whole symbol. Click a clean one on the plan to use it instead.'}</p>
+            {!find.busy && <div className="tw-find-row"><span className="small">Box</span><button type="button" className="icon-btn" aria-label="Smaller box" disabled={find.box <= 8} onClick={() => setFind({ ...find, box: Math.max(8, find.box - 4) })}>−</button><span className="small tw-find-size">{find.box} pt</span><button type="button" className="icon-btn" aria-label="Bigger box" disabled={find.box >= 120} onClick={() => setFind({ ...find, box: Math.min(120, find.box + 4) })}>+</button></div>}
+            <div className="tw-find-row"><button type="button" className="btn small primary" disabled={find.busy} onClick={runFind}>{find.busy ? 'Looking…' : 'Find'}</button><button type="button" className="btn small ghost" disabled={find.busy} onClick={() => setFind(null)}>Cancel</button><span className="small faint">The title block and symbol legends are skipped.</span></div></div>}
+          {can && tool !== 'select' && !find && <div className="tw-hint">{tool === 'calibrate' ? 'Click two points a known distance apart (a dimension string or a door width).' : tool === 'zone' ? 'Drag a box around the detail drawn at a different scale.' : `${KINDS[tool].verb}.${tool !== 'count' ? ' Shift keeps lines straight; Backspace takes back a point.' : ''}`}
+            {tool !== 'calibrate' && tool !== 'zone' && <> Measuring: <b>{itemFor(tool)?.name || 'no item yet'}</b></>}{draftNow() && <> · <b>{draftNow()}</b></>}
             {draft && (draft.kind === 'area' || draft.kind === 'perimeter') && draft.points.length >= minPts[draft.kind] && <> <button className="link-btn" onClick={() => finishDraft()}>Finish</button></>}</div>}
         </div>
 
         {rightOpen && (
           <aside className="tw-side tw-totals" aria-label="Totals">
-            {selMark && <SelectedPanel m={selMark} sel={sel} can={can} item={itemById[selMark.item_id]} items={live} sheet={sheet} onChange={(p) => saveMark({ id: selMark.id, ...p })} onDelete={deleteSelected} onClose={() => setSel(null)} />}
+            {selMark && <SelectedPanel m={selMark} sel={sel} can={can} item={itemById[selMark.item_id]} items={live} sheet={sheet} onChange={(p) => saveMark({ id: selMark.id, ...p })} onDelete={deleteSelected} onClose={() => setSel(null)}
+              onFind={can && selMark.kind === 'count' && !isSuggested(selMark) ? () => startFind(selMark.item_id, sel.dot != null ? selMark.points[sel.dot] : selMark.points[selMark.points.length - 1]) : null} />}
+            {suggestions.length > 0 && <Review suggestions={suggestions} itemById={itemById} sheets={sheets} current={reviewAt} can={can} onPick={(m) => { setReviewAt(m.id); const sh = sheets.find((x) => x.id === m.sheet_id); if (sh && sh.page !== page && sh.file_path === file.path) { setPage(sh.page); setZoom(0) } }} onDecide={decide} />}
             <div className="tw-tot-head"><b>Items</b><span className="small muted">this sheet · whole job</span></div>
             {!used.length && <p className="small muted">Pick an item below, then measure it on the plan. Each item has a name and color you reuse on every sheet and job.</p>}
             <ItemList list={used} {...{ jobTotals, sheetTotals, active, tool, can, hidden, setHidden }} canItems={data.can_items} onUse={(it) => { setActive((a) => ({ ...a, [it.kind]: it.id })); if (can && tool !== it.kind) pickTool(it.kind) }} onEdit={setItemEdit} />
@@ -338,10 +398,13 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
               {data.lead && data.can_items && roofTotal > 0 && <button className="btn small primary" disabled={busy} onClick={toEstimate}>Put these in the draft estimate</button>}
             </div>
             <button className="btn small" disabled={!used.length} onClick={downloadCsv}>{Icon.download}Download the spreadsheet</button>
+            <button className="btn small" disabled={!used.length || exporting} onClick={exportPdf}>{Icon.file}{exporting ? 'Drawing the plans…' : 'Marked-up plans (PDF)'}</button>
           </aside>)}
       </div>
 
       {calib && <CalibModal onClose={() => { setCalib(null); setTool('select') }} onSet={async (ft) => { const d = dist(calib[0], calib[1]); if (await saveSheet({ scale: ft / d, scale_label: `Calibrated (${fmtFeet(ft)})`, scale_method: 'calibrated' }, 'Scale calibrated for this sheet')) { setCalib(null); setTool('select') } }} />}
+      {zoneAsk && sheet && <ZoneModal sheet={sheet} onClose={() => { setZoneAsk(null); setTool('select') }} onSave={async (sc) => { if (await saveSheet({ zones: [...(sheet.zones || []), { ...zoneAsk, scale: sc.scale, label: sc.label }] }, `Detail set to ${sc.label}`)) { setZoneAsk(null); setTool('select') } }}
+        onRemove={(i) => saveSheet({ zones: (sheet.zones || []).filter((_, k) => k !== i) }, 'Detail removed')} />}
       {labelEdit && sheet && <LabelModal sheet={sheet} onClose={() => setLabelEdit(false)} onSave={async (v) => { if (await saveSheet(v, 'Sheet renamed')) setLabelEdit(false) }} />}
       {itemEdit && <ItemModal item={itemEdit} onClose={() => setItemEdit(null)} onSaved={(it) => { setItems((all) => (all.some((x) => x.id === it.id) ? all.map((x) => (x.id === it.id ? it : x)) : [...all, it])); setActive((a) => ({ ...a, [it.kind]: it.id })); setItemEdit(null) }} toast={toast} />}
     </div>
@@ -380,13 +443,14 @@ function Thumb({ doc, k, page }) {
   return <span className="tw-thumb" ref={ref}>{src ? <img src={src} alt="" /> : null}</span>
 }
 
-function ScaleButton({ sheet, paper, onPreset, onCalibrate }) {
+function ScaleButton({ sheet, paper, onPreset, onCalibrate, onZone }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="tw-scale">
       <button className={`btn small ${sheet.scale ? '' : 'primary'}`} onClick={() => setOpen((v) => !v)} aria-expanded={open}>{sheet.scale ? `Scale: ${cleanLabel(sheet.scale_label)}` : 'Set the scale'}</button>
       {open && <div className="tw-pop" role="menu" onMouseLeave={() => setOpen(false)}>
         <button role="menuitem" onClick={() => { setOpen(false); onCalibrate() }}><b>Calibrate from two points</b><span className="small muted">Most accurate: click a known dimension</span></button>
+        <button role="menuitem" onClick={() => { setOpen(false); onZone() }}><b>A detail at a different scale…</b><span className="small muted">Drag a box around it{(sheet.zones || []).length ? ` · ${sheet.zones.length} on this sheet` : ''}</span></button>
         {sheet.scale_method === 'sheet' && <p className="small muted" style={{ margin: '6px 10px' }}>This scale was read from the sheet. Check it against a dimension.</p>}
         {paper && <p className="small muted" style={{ margin: '6px 10px' }}>Page: {paper.name}{paper.small ? '. Probably a reduced print: calibrate.' : ''}</p>}
         {['Architectural', 'Engineering'].map((k) => <div key={k}><div className="tw-pop-h">{k}</div>
@@ -415,7 +479,7 @@ function LabelModal({ sheet, onClose, onSave }) {
     </Modal>)
 }
 
-function SelectedPanel({ m, sel, can, item, items, sheet, onChange, onDelete, onClose }) {
+function SelectedPanel({ m, sel, can, item, items, sheet, onChange, onDelete, onClose, onFind }) {
   const v = measure(m, sheet); const same = items.filter((i) => i.kind === m.kind || (['length', 'perimeter'].includes(i.kind) && ['length', 'perimeter'].includes(m.kind)))
   const dot = m.kind === 'count' && sel.dot != null
   return (
@@ -426,6 +490,7 @@ function SelectedPanel({ m, sel, can, item, items, sheet, onChange, onDelete, on
         <Field label="Item"><select className="input" value={m.item_id} onChange={(e) => onChange({ item_id: e.target.value })}>{same.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
         {m.kind === 'area' && <label className="check"><input type="checkbox" checked={m.deduct} onChange={(e) => onChange({ deduct: e.target.checked })} />Take this area out (a cut-out or opening)</label>}
         <Field label="Note"><input className="input" defaultValue={m.note} key={m.id} onBlur={(e) => e.target.value !== m.note && onChange({ note: e.target.value })} placeholder="First floor" /></Field>
+        {onFind && <button className="btn small" onClick={onFind} title="Find the rest of this symbol on the sheet">{Icon.search}Find all like this</button>}
         <button className="btn small danger" onClick={onDelete}>{Icon.trash}{dot && m.points.length > 1 ? 'Remove this one' : 'Delete'}</button></>}
     </div>)
 }
@@ -454,4 +519,37 @@ function ItemModal({ item, onClose, onSaved, toast }) {
       <div><div className="small" style={{ fontWeight: 600 }}>Color</div><div className="tw-colors">{COLORS.map((c) => <button key={c} type="button" className={f.color === c ? 'on' : ''} style={{ background: c }} aria-label={`Color ${c}`} onClick={() => setF({ ...f, color: c })} />)}</div></div>
       {!isNew && <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />In use (untick to retire it from the list; what was measured stays)</label>}
     </Modal>)
+}
+
+function ZoneModal({ sheet, onClose, onSave, onRemove }) {
+  const [preset, setPreset] = useState(SCALES[6].label)
+  return (
+    <Modal title="Scale for this detail" onClose={onClose} footer={<button className="btn primary" onClick={() => onSave(SCALES.find((s) => s.label === preset))}>Use this scale</button>}>
+      <p className="small muted" style={{ margin: 0 }}>Anything you start measuring inside the box uses this scale; the rest of the sheet keeps {cleanLabel(sheet.scale_label) || 'its own'}.</p>
+      <Field label="Detail scale"><select className="input" value={preset} onChange={(e) => setPreset(e.target.value)}>{SCALES.map((s) => <option key={s.label}>{s.label}</option>)}</select></Field>
+      {(sheet.zones || []).length > 0 && <div className="small">Details on this sheet: {sheet.zones.map((z, i) => <span key={i} className="tw-zchip">{z.label} <button className="link-btn" onClick={() => onRemove(i)}>remove</button></span>)}</div>}
+    </Modal>)
+}
+
+// What "find all like this" found, waiting for a yes or no. Nothing here counts until it is accepted.
+function Review({ suggestions, itemById, sheets, current, can, onPick, onDecide }) {
+  const groups = []
+  for (const m of suggestions) { let g = groups.find((x) => x.item?.id === m.item_id); if (!g) groups.push(g = { item: itemById[m.item_id], rows: [] }); g.rows.push(m) }
+  const sName = (id) => { const s = sheets.find((x) => x.id === id); return s ? sheetName(s) : '' }
+  return (
+    <div className="tw-review compact">
+      <div className="tw-tot-head"><b>Suggestions to review</b><span className="small muted">{suggestions.length} left</span></div>
+      {groups.map((g) => (
+        <div key={g.item?.id} className="tw-rev-group">
+          <div className="tw-rev-h"><span className="dot" style={{ background: g.item?.color }} /><b>{g.item?.name}</b><span className="small faint">{g.rows.length}</span></div>
+          {can && <div className="row" style={{ gap: 6 }}><button type="button" className="btn small" onClick={() => onDecide(g.rows.map((m) => m.id), true)}>Accept all {g.rows.length}</button><button type="button" className="btn small ghost" onClick={() => onDecide(g.rows.map((m) => m.id), false)}>Reject all</button></div>}
+          <ul className="tw-rev-list">{g.rows.map((m, i) => (
+            <li key={m.id} className={`tw-rev-row ${m.id === current ? 'on' : ''}`}>
+              <button type="button" className="tw-rev-pick" onClick={() => onPick(m)} title="Show it on the plan"><span>#{i + 1} <span className="small faint">{sName(m.sheet_id)}</span></span><span className="small faint">{m.confidence != null ? `${Math.round(Number(m.confidence) * 100)}% sure` : 'suggested'}</span></button>
+              {can && <button type="button" className="icon-btn tw-rev-ok" aria-label={`Accept suggestion ${i + 1}`} title="Accept (A)" onClick={() => onDecide([m.id], true)}>✓</button>}
+              {can && <button type="button" className="icon-btn tw-rev-no" aria-label={`Reject suggestion ${i + 1}`} title="Reject (R)" onClick={() => onDecide([m.id], false)}>✕</button>}
+            </li>))}</ul>
+        </div>))}
+      <p className="small faint" style={{ margin: '4px 2px' }}>Suggestions show dashed on the plan and don’t count in totals, exports or the material sheet until accepted. A accepts, R rejects.</p>
+    </div>)
 }

@@ -75,12 +75,12 @@ export function Payables() {
               <td>{f.fee_paid_at ? <Pill color="#16803C">Paid {fmtDate(f.fee_paid_at)}</Pill> : f.status === 'done' ? <Pill color="#B45309">Signed off {fmtDate(f.signed_at)}, to pay</Pill> : <Pill>Scheduled {fmtDate(f.scheduled_for)}</Pill>}</td>
               <td className="num">{money2(f.fee)}</td>
               <td className="num">{canPay && f.status === 'done' && !f.fee_paid_at && <button className="btn small" onClick={async () => { try { await rpc('work_inspection_fee_paid', { p_id: f.id }); toast('Fee marked paid'); fees.reload() } catch (e) { toast(e.message, 'bad') } }}>Mark paid</button>}</td></tr>)}</tbody></table></div>
-          <p className="small muted" style={{ margin: 0 }}>Inspection fees are paid apart from crew invoices and are not in payment runs or the 1099 totals yet.</p>
+          <p className="small muted" style={{ margin: 0 }}>Inspection fees are paid apart from crew invoices, so they are not in payment runs. Once marked paid they count in the 1099 totals.</p>
         </div>))}
       {tab === '1099' && <div className="stack">
         <div className="row"><label className="row">Year <select className="input" style={{ width: 110 }} value={year} onChange={(e) => setYear(Number(e.target.value))}>{[0, 1, 2, 3].map((n) => <option key={n}>{new Date().getFullYear() - n}</option>)}</select></label>
           <span className="muted small">Reporting threshold: {money2(s.company.ten99_threshold)} (Settings › Crew pay). Confirm the current threshold and filing rules with your CPA.</span></div>
-        {ten99.loading ? <Loading /> : <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Crew</th><th>Legal name</th><th className="num">Invoices paid</th><th className="num">Total paid</th><th>1099</th></tr></thead>
+        {ten99.loading ? <Loading /> : <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Crew</th><th>Legal name</th><th className="num">Invoices paid</th><th className="num">Total paid, with inspection fees</th><th>1099</th></tr></thead>
           <tbody>{(ten99.data || []).map((r) => <tr key={r.crew_id}><td><Link to={`/crews/${r.crew_id}`}>{r.crew_name}</Link></td><td>{r.legal_name}</td><td className="num">{r.invoices}</td><td className="num">{money2(r.total_paid)}</td><td>{r.reportable ? <Pill color="#B45309">At or over threshold</Pill> : <span className="muted">Under threshold</span>}</td></tr>)}</tbody></table></div>}
       </div>}
 

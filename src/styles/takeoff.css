@@ -79,3 +79,51 @@
   .tw-bar { padding: 6px; }
   .tw-left { flex-basis: auto; }
 }
+
+/* Takeoff suggestions (Find all like this, Oct 18, 2026): suggested marks drawn dashed in their own color, the bar for
+   setting up a search, and the Review list. */
+:root { --tw-sug: #C11AB5; --tw-sug-50: #FBE8F9; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --tw-sug: #F07CE6; --tw-sug-50: #3A1636; } }
+:root[data-theme="dark"] { --tw-sug: #F07CE6; --tw-sug-50: #3A1636; }
+
+/* on the plan (the plan itself is always on white paper) */
+.tw-sug { cursor: pointer; }
+.tw-sug-ring { fill: rgba(193, 26, 181, .10); stroke: #C11AB5; }
+.tw-sug.cur .tw-sug-ring { fill: rgba(193, 26, 181, .18); }
+.tw-sug-shape { fill: rgba(193, 26, 181, .10); stroke: #C11AB5; }
+.tw-sug-badge { fill: #C11AB5; }
+.tw-sug-txt { fill: #fff; font-weight: 700; font-family: var(--f-body); }
+.tw-sug:hover .tw-sug-ring { stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.tw-find-box { fill: rgba(193, 26, 181, .06); stroke: #C11AB5; }
+.tw-find-out { fill: rgba(71, 84, 103, .16); stroke: #475467; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+
+/* the bar while setting up a search */
+.tw-find { position: absolute; left: 12px; top: 12px; z-index: 6; width: min(420px, calc(100% - 24px)); background: var(--surface); color: var(--ink); border: 1px solid var(--tw-sug); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+.tw-find.right { left: auto; right: 12px; }   /* kept off the symbol being looked for */
+.tw-find-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tw-find-size { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.tw-find .btn.on { background: var(--tw-sug-50); border-color: var(--tw-sug); }
+
+/* "7 suggestions to review" */
+.tw-sug-banner { position: absolute; right: 12px; top: 12px; z-index: 5; max-width: calc(100% - 24px); background: var(--surface); color: var(--ink); border: 1px solid var(--tw-sug); border-left-width: 4px; border-radius: 10px; padding: 6px 8px 6px 12px; font-size: 13px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tw-sug-count { display: block; color: var(--tw-sug); font-weight: 600; }
+
+/* the Review list */
+.tw-review { display: flex; flex-direction: column; gap: 8px; flex: 1; overflow: auto; min-height: 0; }
+.tw-review.compact { flex: none; max-height: 45%; border: 1px solid var(--tw-sug); border-radius: 10px; padding: 8px; }
+.tw-rev-group { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.tw-rev-h { display: flex; align-items: center; gap: 6px; }
+.tw-rev-h .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.tw-rev-sheet { margin: 4px 2px 0; }
+.tw-rev-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tw-rev-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; border: 1px solid transparent; }
+.tw-rev-row.on { background: var(--tw-sug-50); border-color: var(--tw-sug); }
+.tw-rev-pick { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; background: none; border: 0; padding: 6px 8px; text-align: left; color: var(--ink); cursor: pointer; font: inherit; }
+.tw-rev-ok { color: var(--good, #16A34A); font-weight: 700; }
+.tw-rev-no { color: var(--bad, #D92D20); font-weight: 700; }
+
+/* Draft with Aven (Oct 20, 2026; phases 2-4): Aven's outlines (a distance stays an open line), the progress note while
+   it reads the sheet, and the Aven tab (what it read, settings to apply, legend, the cross-check table). */
+.tw-sug-shape.open { fill: none; }
+.tw-sug.cur .tw-sug-shape { fill: rgba(193, 26, 181, .16); }
+.tw-sug.cur .tw-sug-shape.open { fill: none; }
