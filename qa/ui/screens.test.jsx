@@ -482,7 +482,16 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
   })
   it('inspection fees: the office sees what is owed and marks it paid; the crew sees it on their pay screen', async () => {
     await admin("insert into work_inspections (company_id, job_id, work_order_id, kind, assigned_to, scheduled_for, fee, status, signed_name, signed_at, photos) select w.company_id, w.job_id, w.id, 'post', (select id from profiles where email = 'lead2@crew.test'), now(), 150, 'done', 'Lee Lead', now(), '[]' from work_orders w where w.id = $1", [ID.wo])
-    let v = await open('owner', '/payables'); await shows(v, 'Inspection fees (1)'); await v.tab('Inspection fees (1)', ['Signed off, fee not paid', '$150.00', 'Lee Lead', 'Post-work', 'to pay', 'Lot 14 Sage Meadow'])
+    let v = await open('owner', '/payables'); await shows(v, 'Inspection fees (1)'); await v.tab('Inspection fees (1)', ['Signed off, fee not paid', '$150.00', 'Lee Lead', 'Post-work', 'to pay', 'Lot 14 Sage Meadow']); v.done(); cleanup()
+    await admin("insert into payment_runs (company_id, number, pay_date, total) select company_id, 9001, current_date, 150 from profiles where email = 'owner@a.test'")   // the fee in an open payment run
+    await admin("update work_inspections set payment_run_id = (select id from payment_runs where number = 9001) where fee = 150 and signed_name = 'Lee Lead'")
+    v = await open('owner', '/payables'); await shows(v, 'Inspection fees (1)'); await v.tab('Inspection fees (1)', ['In payment run 9001'], ['Mark paid'])
+    await v.tab('Payment runs', ['Run 9001']); fireEvent.click([...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('Run 9001')))
+    const rd = await waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d || !d.textContent.includes('Post-work inspection fee')) throw new Error('no run dialog'); return d })
+    expect(rd.textContent).toContain('Lee Lead'); expect(rd.textContent).toContain('Mark the run paid'); click(rd, 'Take out')
+    await waitFor(async () => expect((await admin("select payment_run_id from work_inspections where fee = 150 and signed_name = 'Lee Lead'"))[0].payment_run_id).toBeNull())
+    await admin('delete from payment_runs where number = 9001'); v.done(); cleanup()
+    v = await open('owner', '/payables'); await shows(v, 'Inspection fees (1)'); await v.tab('Inspection fees (1)', ['to pay'])
     click(v.container, 'Mark paid'); await shows(v, 'Paid '); await v.check([], ['Mark paid']); v.done(); cleanup()
     await see('pm', '/payables', ['Inspection fees'], ['Mark paid'])
     v = await open('lead2', '/crew/pay'); await shows(v, 'Inspection fees'); await v.check(['Post-work inspection', '$150.00 paid', 'Lot 14 Sage Meadow']); v.done(); cleanup()
