@@ -451,13 +451,31 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     // the pre-work walker (the other crew's lead) finishes the rough-in part from the walk itself
     await admin("insert into work_inspections (company_id, job_id, work_order_id, kind, assigned_to, scheduled_for, fee) select w.company_id, w.job_id, w.id, 'pre', (select id from profiles where email = 'lead2@crew.test'), now(), 150 from work_orders w where w.id = $1", [ID.wo])
     v = await open('lead2', '/crew'); await shows(v, 'Pre-work inspection: Lot 14 Sage Meadow'); click(v.container, 'Walk it and sign off'); const d = await dialog()
-    await waitFor(() => expect(d.textContent).toContain('Box or housing: recessed can')); expect(d.textContent).toContain('The material order sheet is yours to finish'); expect(d.textContent).toContain('Lee Lead does the pre-work walk')
+    await waitFor(() => expect(d.textContent).toContain('Box or housing: recessed can')); expect(d.textContent).toContain('The takeoff and the material order sheet are yours to finish'); expect(d.textContent).toContain('Lee Lead does the pre-work walk')
     const rough = [...d.querySelectorAll('.matpart')].find((x) => x.textContent.startsWith('Rough-in')); click(rough, 'Mark complete'); const c = await dialog(); click(c, 'Mark complete')
     await waitFor(() => expect(rough.isConnected ? d.textContent : '').toContain('Completed by Lee Lead')); v.done(); cleanup()
     // the crew doing the rough-in sees its list, read-only
     v = await open('lead1', `/crew/work-orders/${ID.wo}`); await shows(v, 'Materials: Rough-in'); await v.check(['Box or housing: recessed can', 'Complete'], ['LED bulbs', 'Mark complete', 'Count from the plan']); v.done(); cleanup()
     await see('owner', '/settings?tab=lists', [])
     await admin('delete from work_inspections where kind = $1', ['pre']); await admin('delete from material_lines'); await admin('delete from material_sheets'); await admin("delete from walk_marks where job_id = $1 and kind = 'device' and created_name = 'T'", [ID.job])
+  })
+  it('takeoff workspace: items and totals for the office, a new item, view-only for the crew, the pre-work walker can measure', async () => {
+    await admin("delete from job_files where job_id = $1 and kind = 'plan'", [ID.job])
+    await see('owner', `/takeoff/${ID.job}`, ['No plan to measure yet', 'Upload the plan as a PDF'])
+    await admin("insert into job_files (company_id, job_id, kind, name, path) select company_id, id, 'plan', 'Plan.pdf', company_id || '/jobs/' || id || '/tk.pdf' from jobs where id = $1", [ID.job])
+    let v = await open('owner', `/takeoff/${ID.job}`); await shows(v, 'Not measured yet')   // jsdom can't draw the PDF; the lists and tools still load
+    await v.check(['Count', 'Area', 'Distance', 'Perimeter', 'Living area', 'Receptacles', 'Home runs', '+10% waste', 'Exterior walls', '× 9\' high', 'Under roof', '0 sq ft', 'Trace the living area', 'New item', 'Download the spreadsheet', 'Close'])
+    click(v.container, 'New item'); const d = await dialog(); fireEvent.change(d.querySelector('input'), { target: { value: 'Panels' } })
+    expect(d.textContent).toContain('Extra %'); expect(d.textContent).toContain('On the material order sheet'); click(d, 'Add item'); await shows(v, 'Panels'); v.done(); cleanup()
+    // something measured (as the database test does it) shows in the totals
+    await admin("insert into takeoff_sheets (company_id, job_id, file_path, page, sheet_no, title, scale, scale_label) select company_id, id, company_id || '/jobs/' || id || '/tk.pdf', 1, 'E1', 'Electrical plan', 1.0/18, '1/4\" = 1''-0\"' from jobs where id = $1", [ID.job])
+    await admin("insert into takeoff_marks (company_id, sheet_id, item_id, kind, points) select s.company_id, s.id, i.id, i.kind, case i.kind when 'area' then '[[0,0],[720,0],[720,360],[0,360]]'::jsonb else '[[5,5],[9,9],[12,12]]'::jsonb end from takeoff_sheets s join takeoff_items i on i.company_id = s.company_id and i.name in ('Living area', 'Receptacles') where s.job_id = $1", [ID.job])
+    v = await open('sched', `/takeoff/${ID.job}`); await shows(v, '800 SF'); await v.check(['3 EA', 'Under roof', '800 sq ft', 'Living area: 800', 'Not measured yet'], ['Put these on the job', 'New item']); v.done(); cleanup()
+    v = await open('owner', `/takeoff/${ID.job}`); await shows(v, 'square feet are locked because a work order was issued'); await v.check(['On the job now: 2,650 sq ft'], ['Put these on the job']); v.done(); cleanup()
+    v = await open('lead1', `/crew/takeoff/${ID.job}`); await shows(v, 'You can look at this takeoff'); await v.check(['800 SF'], ['New item', 'Put these on the job', 'Undo']); v.done(); cleanup()
+    await admin("insert into work_inspections (company_id, job_id, work_order_id, kind, assigned_to, scheduled_for) select w.company_id, w.job_id, w.id, 'pre', (select id from profiles where email = 'lead1@crew.test'), now() from work_orders w where w.id = $1", [ID.wo])
+    v = await open('lead1', `/crew/takeoff/${ID.job}`); await shows(v, 'Undo'); await v.check(['Count', 'Perimeter'], ['You can look at this takeoff', 'New item']); v.done(); cleanup()
+    await admin("delete from work_inspections where kind = 'pre'"); await admin('delete from takeoff_sheets where job_id = $1', [ID.job]); await admin("delete from takeoff_items where name = 'Panels'"); await admin("delete from job_files where path like '%/tk.pdf'")
   })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')

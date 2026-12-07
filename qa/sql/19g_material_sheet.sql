@@ -12,15 +12,18 @@ begin
     select id into it from walk_items where name = 'Add duplex receptacle' and company_id = w.company_id;
     perform t.as_admin();
     insert into walk_marks (company_id, job_id, page, x, y, kind, item_id, symbol, qty, created_name) select w.company_id, w.job_id, 1, 0.1 * g, 0.2, 'device', it, 'circle:R', 1, 'T' from generate_series(1, 3) g;
-    insert into walk_marks (company_id, job_id, page, kind, label, qty, points, created_name) values (w.company_id, w.job_id, 1, 'length', '12/2 home run', 41.3, '[[0,0],[1,1]]', 'T');
+    perform t.as_user(u_o); perform takeoff_load(w.job_id); perform t.as_admin();
+    insert into job_files (company_id, job_id, kind, name, path) values (w.company_id, w.job_id, 'plan', 'm.pdf', w.company_id || '/jobs/' || w.job_id || '/m.pdf');
+    insert into takeoff_sheets (company_id, job_id, file_path, page, scale) values (w.company_id, w.job_id, w.company_id || '/jobs/' || w.job_id || '/m.pdf', 1, 1.0 / 18) returning id into i1;
+    insert into takeoff_marks (company_id, sheet_id, item_id, kind, points) select w.company_id, i1, id, kind, '[[0,0],[720,0]]' from takeoff_items where company_id = w.company_id and name = 'Home runs';
     perform t.as_user(u_e); perform t.refused(format('select material_sheet_pull(%L)', w.job_id), 'an estimator can look but not change the sheet');
     perform t.ok((material_sheet_get(w.job_id)->>'can_edit')::boolean = false, 'and sees it read-only');
     perform t.as_user(u_p); perform material_sheet_pull(w.job_id);
     j := material_sheet_get(w.job_id);
     perform t.ok((j->>'can_edit')::boolean and (select (x->>'qty')::numeric = 3 and x->>'source' = 'plan' from jsonb_array_elements(j->'phases'->'rough'->'lines') x where x->>'material' = 'Device box: duplex receptacle')
-      and (select (x->>'qty')::numeric = 42 and x->>'unit' = 'ft' from jsonb_array_elements(j->'phases'->'rough'->'lines') x where x->>'material' = 'Cable run: 12/2 home run')
+      and (select (x->>'qty')::numeric = 44 and x->>'unit' = 'lf' from jsonb_array_elements(j->'phases'->'rough'->'lines') x where x->>'material' = 'Takeoff: Home runs')
       and (select count(*) = 2 and min((x->>'qty')::numeric) = 3 from jsonb_array_elements(j->'phases'->'trim'->'lines') x where x->>'material' in ('Duplex receptacle', 'Cover plate: duplex receptacle')),
-      'an admin counts the plan: three receptacles give three boxes and the measured run at rough-in, three devices and three plates at trim');
+      'an admin counts the plan: three receptacles give three boxes and the takeoff''s home runs (40 ft plus waste) at rough-in, three devices and three plates at trim');
     select (x->>'id')::uuid into ln from jsonb_array_elements(j->'phases'->'rough'->'lines') x where x->>'material' = 'Device box: duplex receptacle';
     perform material_line_save(w.job_id, jsonb_build_object('id', ln, 'qty', 5)); perform material_sheet_pull(w.job_id);
     perform t.as_admin(); perform t.ok((select qty = 5 and counted = 3 from material_lines where id = ln), 'a quantity someone adjusted survives a recount while the plan is unchanged');

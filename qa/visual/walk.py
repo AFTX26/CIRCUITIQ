@@ -15,15 +15,39 @@ async def main():
         await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)
         box = await pg.locator('.sheet').bounding_box()
         at = lambda fx, fy: (box['x'] + box['width'] * fx, box['y'] + box['height'] * fy)
-        # takeoff: set the sheet's scale, trace the living area, put the square feet on the job
-        await pg.click('.walk-modes .seg button:has-text("Takeoff")'); await pg.select_option('select[aria-label="Sheet scale"]', index=3); await pg.wait_for_timeout(900)
-        for fx, fy in ((0.10, 0.12), (0.52, 0.12), (0.52, 0.55), (0.10, 0.55)):
-            await pg.mouse.click(*at(fx, fy)); await pg.wait_for_timeout(150)
-        assert await pg.locator('.sheet .vtx').count() == 4 and 'sq ft' in await pg.inner_text('.tkbar'), 'four corners traced, with a running area'
-        await pg.click('.tkbar button:has-text("Finish")'); await pg.wait_for_selector('.sheet .shapes polygon'); await pg.wait_for_timeout(500)
-        side = await pg.inner_text('.walk-side'); import re; m = re.search(r'Under roof\s*([\d,]+) sq ft', side); assert m and int(m.group(1).replace(',', '')) > 100 and 'Living:' in side, side
+        # the takeoff workspace: scale, an area, a count, a distance, calibrate, select
+        await pg.goto(f'http://localhost:4188/takeoff/{job}', wait_until='networkidle')
+        await pg.wait_for_selector('.tw-page canvas', timeout=20000); await pg.wait_for_timeout(1500)
+        assert await pg.locator('.tw-sheet').count() >= 1 and 'Not measured yet' in await pg.inner_text('.tw-totals'), 'sheets on the left, items on the right'
+        await pg.click('.tw-scale > button'); await pg.click('.tw-pop button:text-is("1/4\\" = 1\'-0\\"")'); await pg.wait_for_timeout(700)
+        assert 'Scale: 1/4' in await pg.inner_text('.tw-scale > button')
+        tb = await pg.locator('.tw-page').bounding_box(); ta = lambda fx, fy: (tb['x'] + tb['width'] * fx, tb['y'] + tb['height'] * fy)
+        await pg.click('.tw-item:has-text("Living area")'); assert 'on' in (await pg.get_attribute('.tw-tool:has-text("Area")', 'class'))
+        for fx, fy in ((0.10, 0.12), (0.52, 0.12), (0.52, 0.55)):
+            await pg.mouse.click(*ta(fx, fy)); await pg.wait_for_timeout(120)
+        assert 'SF' in await pg.inner_text('.tw-hint'), 'a running area while tracing'
+        await pg.mouse.dblclick(*ta(0.10, 0.55)); await pg.wait_for_selector('.tw-shape polygon'); await pg.wait_for_timeout(400)
+        await pg.click('.tw-item:has-text("Receptacles")')
+        for fx, fy in ((0.20, 0.20), (0.30, 0.30), (0.40, 0.40)):
+            await pg.mouse.click(*ta(fx, fy)); await pg.wait_for_timeout(350)
+        assert await pg.locator('.tw-shape circle').count() == 3, 'three receptacles counted'
+        await pg.click('.tw-item:has-text("Home runs")'); await pg.mouse.click(*ta(0.60, 0.20)); await pg.keyboard.down('Shift'); await pg.mouse.click(*ta(0.80, 0.22)); await pg.keyboard.up('Shift'); await pg.wait_for_selector('.tw-shape polyline', state='attached')
+        tot = await pg.inner_text('.tw-totals'); import re
+        m = re.search(r'Under roof\s*([\d,]+) sq ft', tot); assert m and int(m.group(1).replace(',', '')) > 100 and '3 EA' in tot and ' LF' in tot and 'Living area:' in tot, tot
         await pg.screenshot(path=f'{out}/takeoff.png')
-        await pg.click('.walk-side button:has-text("Put these on the job")'); await pg.wait_for_timeout(700)
+        await pg.keyboard.press('v'); await pg.mouse.click(*ta(0.30, 0.50)); await pg.wait_for_selector('.tw-selected:has-text("Take this area out")')
+        before = int(m.group(1).replace(',', ''))
+        await pg.click('.tw-scale > button'); await pg.click('.tw-pop button:has-text("Calibrate from two points")'); await pg.mouse.click(*ta(0.10, 0.12)); await pg.mouse.click(*ta(0.52, 0.12))
+        await pg.wait_for_selector('[role=dialog]'); await pg.fill('[role=dialog] input', "20'"); await pg.click('[role=dialog] button:has-text("Set the scale")'); await pg.wait_for_selector('[role=dialog]', state='detached'); await pg.wait_for_timeout(500)
+        assert 'Calibrated' in await pg.inner_text('.tw-scale > button')
+        tot = await pg.inner_text('.tw-totals'); m = re.search(r'Under roof\s*([\d,]+) sq ft', tot); after = int(m.group(1).replace(',', '')); want = 20 * 20 * (0.43 * tb['height']) / (0.42 * tb['width']); assert after != before and abs(after - want) / want < 0.03, f'calibrating 20 ft across re-measures the area: {before} -> {after}, expected about {want:.0f}'
+        await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(500); assert await pg.locator('.tw-shape polyline').count() == 0, 'undo takes back the last thing measured'
+        await pg.screenshot(path=f'{out}/takeoff-calibrated.png')
+        await pg.goto(f'http://localhost:4188/jobs/{job}?tab=walk', wait_until='networkidle')
+        await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)
+        box = await pg.locator('.sheet').bounding_box()
+        at = lambda fx, fy: (box['x'] + box['width'] * fx, box['y'] + box['height'] * fy)
+        assert await pg.locator('a:has-text("Open the takeoff")').count() == 1
         # rooms: mark one on the plan, tap it, take its before-work photo
         await pg.click('.walk-modes .seg button:has-text("Rooms")'); await pg.mouse.click(*at(0.82, 0.20)); await pg.wait_for_selector('[role=dialog]')
         await pg.fill('[role=dialog] input', 'Garage'); await pg.click('[role=dialog] button:has-text("Add room")'); await pg.wait_for_selector('.sheet .roompin')

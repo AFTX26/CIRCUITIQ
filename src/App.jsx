@@ -39,6 +39,7 @@ const FieldHome = P(() => import('./pages/field/Field'), 'FieldHome')
 const FieldTime = P(() => import('./pages/field/Field'), 'FieldTime')
 const FieldJob = P(() => import('./pages/field/Field'), 'FieldJob')
 const WalkPage = P(() => import('./pages/WalkPage'), 'WalkPage')
+const Takeoff = P(() => import('./pages/Takeoff'), 'Takeoff')
 
 const Wait = () => <div className="page"><p className="muted">Loading…</p></div>
 // A screen opened for one record starts fresh when the record in the address changes (no state carried from the last one).
@@ -98,6 +99,7 @@ function OfficeApp() {
           <Route path="/payables" element={<Only roles={['owner', 'pm', 'accounting']}><Payables /></Only>} />
           <Route path="/billing" element={<Only roles={['owner', 'pm', 'accounting']}><Billing /></Only>} />
           <Route path="/pay-apps/:id" element={<Only roles={['owner', 'pm', 'accounting']}><ById C={PayApp} /></Only>} />
+          <Route path="/takeoff/:id" element={<Only roles={['owner', 'estimator', 'pm', 'scheduler', 'accounting']}><ById C={Takeoff} /></Only>} />
           <Route path="/time" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Time /></Only>} />
           <Route path="/settings" element={<Only roles={['owner']}><Settings /></Only>} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -118,6 +120,7 @@ function CrewApp() {
           <Route path="/crew/work-orders/:id/walk" element={<ById C={WalkPage} />} />
           <Route path="/crew/pay" element={<CrewPay />} />
           <Route path="/crew/compliance" element={<CrewCompliance />} />
+          <Route path="/crew/takeoff/:id" element={<ById C={Takeoff} />} />
           <Route path="*" element={<Navigate to="/crew" replace />} />
         </Routes>
       </Suspense>
@@ -135,6 +138,7 @@ function FieldApp() {
           <Route path="/field/time" element={<FieldTime />} />
           <Route path="/field/jobs/:id" element={<ById C={FieldJob} />} />
           <Route path="/field/jobs/:id/walk" element={<ById C={WalkPage} />} />
+          <Route path="/field/takeoff/:id" element={<ById C={Takeoff} />} />
           <Route path="*" element={<Navigate to="/field" replace />} />
         </Routes>
       </Suspense>
