@@ -8,6 +8,7 @@ import { supabase, configured } from '../lib/supabase'
 import { Field, useToast } from '../components/ui'
 import { fmtDate, fmtDateTime, money2 } from '../lib/format'
 import { PHASES } from '../lib/constants'
+import { ContractBody } from './JobWork'
 
 export function SignaturePad({ onChange }) {
   const ref = useRef(null); const drawing = useRef(false); const used = useRef(false)
@@ -65,6 +66,10 @@ export function Sign() {
           {s.inclusions && <div><h3>Included</h3><div className="pre">{s.inclusions}</div></div>}
           {s.exclusions && <div><h3>Not included</h3><div className="pre">{s.exclusions}</div></div>}
           {s.terms && <div><h3>Terms</h3><div className="pre">{s.terms}</div></div>}
+        </> : d.kind === 'contract' ? <>
+          <div><h1>{s.title}</h1><div className="muted">{[s.customer, s.job, s.address].filter(Boolean).join(' · ')}</div></div>
+          <ContractBody body={s.body} />
+          <div className="small muted">Sent by {s.sent_by} for {co.name} on {fmtDate(s.sent_at)}.</div>
         </> : d.kind === 'co_report' ? <>
           <div><div className="eyebrow">Completion report</div><h1>{s.title}</h1><div className="muted">{s.job}{s.address && ` · ${s.address}`}</div></div>
           <div className="callout good">Completed {fmtDate(s.completed_at)} by {s.completed_by}.{s.approved_by && <> Approved by {s.approved_by}{s.approved_at && ` on ${fmtDate(s.approved_at)}`}.</>}</div>
@@ -93,11 +98,12 @@ export function Sign() {
             <h2>Sign</h2>
             <div className="form"><Field label="Your full name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field><Field label="Title" hint="optional"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field></div>
             <Field label="Signature"><SignaturePad onChange={setSig} /></Field>
-            <p className="small muted" style={{ margin: 0 }}>By accepting, you agree to this {d.kind === 'proposal' ? 'proposal' : 'change order'} and that your typed name and drawn signature are your electronic signature.</p>
+            <p className="small muted" style={{ margin: 0 }}>By accepting, you agree to this {d.kind === 'proposal' ? 'proposal' : d.kind === 'contract' ? 'contract' : 'change order'} and that your typed name and drawn signature are your electronic signature.</p>
             <div className="row"><button className="btn good" disabled={busy} onClick={() => submit('accepted')}>Accept and sign</button><button className="btn ghost" disabled={busy} onClick={() => submit('declined')}>Decline</button></div>
           </div>
         ) : <div className={`callout ${d.state === 'accepted' ? 'good' : d.state === 'declined' ? 'bad' : 'warn'}`}>
-          {d.state === 'accepted' && <>Accepted and signed by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.</>}
+          {d.state === 'accepted' && <>Accepted and signed by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.
+            {d.signature && <div className="sigblock"><img src={d.signature} alt={`Signature of ${d.signer_name}`} /><div><strong>{d.signer_name}</strong>{d.signer_title && <span>, {d.signer_title}</span>}</div><div className="small muted">Signed electronically {fmtDateTime(d.signed_at)}</div></div>}</>}
           {d.state === 'declined' && <>Declined by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.</>}
           {d.state === 'expired' && 'This link has expired. Ask the contractor for a new one.'}
           {d.state === 'revoked' && 'This version was replaced. Ask the contractor for the current link.'}

@@ -166,7 +166,8 @@ export const WORDS = {
   completed: 'Marked complete by the crew', rework: 'Sent back for rework', approved: 'Approved', adder_added: 'Adder added', adder_requested: 'Extra requested by the crew',
   adder_approved: 'Extra approved', adder_rejected: 'Extra not approved', backcharged: 'Backcharge', revised: 'Revised for new square footage', invoice_confirmed: 'Invoice confirmed, lien waiver signed',
   paid: 'Paid', holdback_released: 'Holdback released', note: 'Note', sqft_revised: 'Square footage revised', pay_app_submitted: 'Pay application submitted',
-  change_order_approved: 'Change order approved', change_order_declined: 'Change order declined', change_order_completed: 'Change order closed out', change_order_reopened: 'Change order reopened', proposal_sent: 'Proposal sent', proposal_accepted: 'Proposal accepted', proposal_declined: 'Proposal declined',
+  change_order_approved: 'Change order approved', change_order_declined: 'Change order declined', change_order_completed: 'Change order closed out', change_order_reopened: 'Change order reopened', call: 'Call', email: 'Email', text: 'Text message', meeting: 'Meeting',
+  contract_sent: 'Contract sent for signature', contract_signed: 'Contract signed', contract_declined: 'Contract declined', contract_set: 'Signed estimate became the contract', proposal_sent: 'Proposal sent', proposal_accepted: 'Proposal accepted', proposal_declined: 'Proposal declined',
   agreement_signed: 'Agreement signed', joined: 'Joined',
 }
 const detailText = (d) => {

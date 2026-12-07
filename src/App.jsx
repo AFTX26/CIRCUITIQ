@@ -13,6 +13,7 @@ import { AuthPage, Welcome, ResetPassword } from './pages/Auth'
 const P = (load, name) => lazyPage(load, name)
 const Dashboard = P(() => import('./pages/Dashboard'), 'Dashboard')
 const Leads = P(() => import('./pages/Leads'), 'Leads')
+const LeadDetail = P(() => import('./pages/LeadDetail'), 'LeadDetail')
 const Customers = P(() => import('./pages/Customers'), 'Customers')
 const CustomerDetail = P(() => import('./pages/Customers'), 'CustomerDetail')
 const Estimates = P(() => import('./pages/Estimates'), 'Estimates')
@@ -82,6 +83,7 @@ function OfficeApp() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/leads" element={<Only roles={['owner', 'estimator', 'pm']}><Leads /></Only>} />
+          <Route path="/leads/:id" element={<Only roles={['owner', 'estimator', 'pm']}><ById C={LeadDetail} /></Only>} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/customers/:id" element={<ById C={CustomerDetail} />} />
           <Route path="/estimates" element={<Only roles={['owner', 'estimator', 'pm', 'accounting']}><Estimates /></Only>} />

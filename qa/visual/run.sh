@@ -16,7 +16,8 @@ CWO=$(one "select id from work_orders where crew_id = (select crew_id from profi
 VISUAL=1 npx vite build --outDir dist-visual >/dev/null 2>&1 || { echo "visual build failed"; exit 1; }
 PORT=4188 node qa/visual/server.mjs >/tmp/visual.log 2>&1 & SRV=$!; trap 'kill $SRV 2>/dev/null' EXIT; sleep 1.5
 CUST=$(one "select c.id from customers c join companies co on co.id=c.company_id where co.name='Sample Electric' and c.name='Lone Star Custom Builders' limit 1")
-OFFICE="/ /leads /customers /customers/$CUST /estimates /estimates/$EST /jobs /jobs/$JOB /board /work-orders /work-orders/$WO /crews /crews/$CREW /time /payables /billing /settings /settings?tab=crewpay /settings?tab=people /settings?tab=lists /settings?tab=delivery /settings?tab=sample"
+LEAD=$(one "select l.id from leads l join companies c on c.id=l.company_id where c.name='Sample Electric' and l.closed_at is null order by l.created_at limit 1")
+OFFICE="/ /leads /leads/$LEAD /leads/$LEAD?tab=plans /leads/$LEAD?tab=estimates /leads/$LEAD?tab=contracts /jobs/$JOB?tab=estimate /jobs/$JOB?tab=contracts /jobs/$JOB?tab=schedule /customers /customers/$CUST /estimates /estimates/$EST /jobs /jobs/$JOB /board /work-orders /work-orders/$WO /crews /crews/$CREW /time /payables /billing /settings /settings?tab=crewpay /settings?tab=people /settings?tab=lists /settings?tab=delivery /settings?tab=sample"
 fail=0
 for w in 390 820 1280; do
   echo "== office, ${w}px"; python3 qa/visual/shots.py sampleowner@sample.test "$OUT" $w $OFFICE || fail=1

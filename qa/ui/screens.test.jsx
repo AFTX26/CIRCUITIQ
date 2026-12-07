@@ -55,7 +55,8 @@ const see = async (who, route, has, hasNot) => { const v = await open(who, route
 describe('owner', () => {
   it('dashboard', () => see('owner', '/', ['Billed this month', 'Collected this month', 'Left to bill', 'New leads, 30 days', 'Waiting on you', 'Active jobs', 'From the field', 'Sales pipeline', 'By customer', 'Money snapshot', 'Over budget', 'Bluebonnet Homes']))
   it('sales', async () => {
-    const lv = await open('owner', '/leads'); await lv.check(['Open leads', 'Pipeline value', 'Follow-ups due', 'Proposals out'], ['Lot 14 Sage Meadow'])   // won leads are tucked away until asked for
+    const lv = await open('owner', '/leads'); await lv.check(['Open leads', 'Pipeline value', 'Follow-ups due', 'Proposals out', 'By customer', 'Bluebonnet Homes', 'J-1 Lot 14 Sage Meadow', 'Active job'])   // a won lead shows as the job it became
+    fireEvent.click([...lv.container.querySelectorAll('.seg button')].find((b) => b.textContent === 'Board')); await lv.check(['Open leads'], ['Lot 14 Sage Meadow'])   // on the board, won leads are tucked away until asked for
     fireEvent.click(lv.container.querySelector('.filters input[type=checkbox]')); await lv.check(['Lot 14 Sage Meadow', 'Won'])
     fireEvent.click([...lv.container.querySelectorAll('.seg button')].find((b) => b.textContent === 'List')); await lv.check(['Lot 14 Sage Meadow', 'Stage', 'Follow up']); lv.done(); cleanup()
     await see('owner', '/customers', ['Bluebonnet Homes'])
@@ -356,6 +357,46 @@ describe('walkthrough and change orders from the field', () => {
     const [j] = await admin("select id from jobs where name = 'Field walk job'")
     await see('emp', `/field/jobs/${j.id}`, ['Plan, photos and walkthrough'])
     await see('emp', `/field/jobs/${j.id}/walk`, ['No plan on this job yet', 'Add GFCI receptacle × 3', 'Back patio, by the door', 'on change order 1 (draft)'], ['$', 'Create change order'])
+  })
+})
+
+describe('projects: a lead worked as a project, and the job tabs', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+  it('a new lead opens as a project: contact, a site visit, the log, an estimate and a contract, then a job', async () => {
+    const [c] = await admin("select c.id from customers c join profiles p on p.company_id = c.company_id where p.email = 'owner@a.test' and c.name = 'Bluebonnet Homes'")
+    const [st] = await admin("select s.id from lead_stages s join profiles p on p.company_id = s.company_id where p.email = 'owner@a.test' and not s.is_won and not s.is_lost order by position limit 1")
+    const [l] = await admin("insert into leads (company_id, customer_id, stage_id, title, address, city, plan_name, est_value) select company_id, $1, $2, '30 Wren Ct', '30 Wren Ct', 'Celina', 'The Ash', 5200 from profiles where email = 'owner@a.test' returning id", [c.id, st.id])
+    await see('owner', '/leads', ['Bluebonnet Homes', '30 Wren Ct', 'The Ash', '$5,200'])
+    let v = await open('owner', `/leads/${l.id}`)
+    await v.check(['30 Wren Ct', 'Bluebonnet Homes', 'Project', 'Contact', 'Site visits and walkthroughs', 'Nothing scheduled', 'Notes, calls and emails', 'Convert to a job', 'Plans and files (0)', 'Estimates and proposals (0)', 'Contracts'])
+    click(v.container, 'Schedule'); let d = await dialog(); expect(d.querySelector('select').value).toBe('site_visit'); click(d, 'Schedule'); await shows(v, 'Site visit ·')
+    click(v.container, 'Call'); fireEvent.change(v.container.querySelector('textarea[aria-label="What happened"]'), { target: { value: 'Bo says plans are final Friday.' } }); click(v.container, 'Add to the log')
+    await shows(v, 'Bo says plans are final Friday.'); await v.check(['Call'])
+    click(v.container, 'Contracts'); await shows(v, 'No contracts yet'); click(v.container, 'New contract'); d = await dialog()
+    click(d, 'Create draft'); await waitFor(() => expect([...document.querySelectorAll('[role=dialog] textarea')].length).toBe(1))
+    d = await dialog(); fireEvent.change(d.querySelector('textarea'), { target: { value: 'Agreement between Acme Electric and Bluebonnet Homes for 30 Wren Ct, on the terms of the signed proposal.' } }); click(d, 'Save')
+    await shows(v, 'Read it through, then send it for signature.'); click(v.container, 'Send for signature'); await shows(v, 'Sent; not opened yet.')
+    const token = v.container.querySelector('input[aria-label="Contract link"]').value.split('/sign/')[1]
+    v.done(); cleanup()
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true })
+    v = await open(null, `/sign/${token}`)
+    await v.check(['Electrical work agreement', 'Bluebonnet Homes', '30 Wren Ct', 'on the terms of the signed proposal', 'Sent by', 'Accept and sign', 'you agree to this contract']); v.done(); cleanup()
+    v = await open('owner', `/leads/${l.id}`)
+    await shows(v, 'Convert to a job'); click(v.container, 'Convert to a job'); click(await dialog(), 'Create the job'); await shows(v, 'Plans and walkthrough')
+    await v.check(['30 Wren Ct', 'Bluebonnet Homes', 'Estimate', 'Contracts', 'Schedule'])
+    click(v.container, 'Contracts'); await shows(v, '1. Electrical work agreement'); await v.check(['Sent for signature'])
+    click(v.container, 'Estimate'); await shows(v, 'No estimate on this job yet'); await v.check(['Start the estimate'])
+    click(v.container, 'Schedule'); await shows(v, 'In-house crew days'); await v.check(['Rough-in', 'Trim', 'Inspections', 'No work order yet.']); v.done()
+  })
+  it('a job with a signed estimate and work orders: estimate and schedule tabs; contract templates in Settings', async () => {
+    let v = await open('owner', `/jobs/${ID.job}?tab=estimate`)
+    await v.check(['This job has a signed estimate', 'This job’s contract', 'Accepted'], ['Start the estimate']); v.done(); cleanup()
+    v = await open('sched', `/jobs/${ID.job}?tab=schedule`)
+    await v.check(['Schedule', 'WO-1 · Rough Riders', 'WO-2 · Trim Team', 'Inspections', 'In-house crew days'], ['Estimate', 'Contracts', '$']); expect(v.container.querySelectorAll('.tl-lane em').length).toBeGreaterThan(0); v.done(); cleanup()
+    v = await open('owner', '/settings?tab=lists')
+    await v.check(['Adders']); click(v.container, 'Contract templates'); await shows(v, 'Standard agreement'); await v.check(['{{customer}}', 'In use']); v.done()
   })
 })
 

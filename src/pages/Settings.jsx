@@ -9,6 +9,7 @@ import { useSession } from '../lib/session'
 import { Glyph } from './Walkthrough'
 import { CREW_PHASES, PHASES, ROLES } from '../lib/constants'
 import { cleanEmail } from '../lib/format'
+import { BLANKS, STARTER } from '../lib/contracts'
 
 function SettingsForm({ fields, note }) {
   const s = useSession(); const toast = useToast(); const form = useForm(fields, s.company); const [busy, setBusy] = useState(false)
@@ -61,6 +62,22 @@ function People() {
   )
 }
 
+// Contract wording kept as templates. Blanks in double braces are filled in from the job when a contract is made.
+function ContractTemplates() {
+  const toast = useToast(); const [tick, setTick] = useState(0)
+  const { data } = useLoad(() => q(db('contract_templates').select('id')), [tick])
+  const starter = () => act(toast, () => q(db('contract_templates').insert(STARTER)), 'Starter agreement added').then(() => setTick((t) => t + 1))
+  return (
+    <div className="stack">
+      <div className="callout">Write a template once and start each job’s contract from it. These blanks are filled in for you: {Object.keys(BLANKS).map((k) => `{{${k}}}`).join(', ')}. A line starting with # is a heading.
+        {data && !data.length && <div style={{ marginTop: 8 }}><button className="btn small primary" onClick={starter}>{Icon.plus}Add the starter agreement</button> <span className="small muted">General wording to edit. Have your attorney review it before you use it.</span></div>}</div>
+      <Crud title="Contract templates" table="contract_templates" order="name" asc noun="template" reloadKey={tick} onChange={() => setTick((t) => t + 1)} empty="No templates yet."
+        fields={[{ key: 'name', label: 'Name', required: true, span2: true }, { key: 'body', label: 'Wording', type: 'textarea', rows: 18, span2: true }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        columns={[{ key: 'name', label: 'Template' }, { label: 'Length', render: (r) => `${r.body.split(/\s+/).filter(Boolean).length} words` }, { label: 'In use', render: cell.yes('active') }]} />
+    </div>
+  )
+}
+
 function Checklists() {
   const toast = useToast(); const [tick, setTick] = useState(0)
   const { data, loading, error } = useLoad(() => q(db('checklist_templates').select('*')), [tick])
@@ -81,7 +98,7 @@ function Lists() {
   const codeOpts = (codes || []).map((c) => [c.id, `${c.code} ${c.name}`])
   return (
     <div className="stack">
-      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['walk', 'Walkthrough and change-order prices'], ['assemblies', 'Assemblies'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
+      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['walk', 'Walkthrough and change-order prices'], ['assemblies', 'Assemblies'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions'], ['contracts', 'Contract templates']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
       {which === 'adders' && <Crud title="Adders" table="adders" order="name" asc noun="adder" empty="The priced extras outside the base rate: fixtures over the standard count, service upgrades, high ceilings, return trips."
         fields={[{ key: 'name', label: 'Adder', required: true }, { key: 'unit', label: 'Unit', default: 'ea' }, { key: 'price', label: 'Price paid to the crew, per unit', type: 'money', required: true }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ key: 'name', label: 'Adder' }, { key: 'unit', label: 'Unit' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
@@ -100,6 +117,7 @@ function Lists() {
       {which === 'stages' && <Crud title="Lead stages" table="lead_stages" order="position" asc noun="stage"
         fields={[{ key: 'name', label: 'Stage', required: true }, { key: 'position', label: 'Order', type: 'number' }, { key: 'color', label: 'Color', placeholder: '#1F6FEB' }, { key: 'is_won', label: 'This stage means won', type: 'checkbox' }, { key: 'is_lost', label: 'This stage means lost', type: 'checkbox' }]}
         columns={[{ label: 'Stage', render: (r) => <Pill color={r.color}>{r.name}</Pill> }, { key: 'position', label: 'Order' }, { label: '', render: (r) => (r.is_won ? 'Won' : r.is_lost ? 'Lost' : '') }]} />}
+      {which === 'contracts' && <ContractTemplates />}
       {which === 'scope' && <Crud title="Inclusions and exclusions" table="scope_library" order="position" asc noun="item" empty="Standard wording to drop into a proposal’s inclusions and exclusions."
         fields={[{ key: 'kind', label: 'Kind', type: 'select', required: true, options: { inclusion: 'Inclusion', exclusion: 'Exclusion' }, default: 'exclusion' }, { key: 'position', label: 'Order', type: 'number' }, { key: 'body', label: 'Wording', type: 'textarea', required: true }]}
         columns={[{ label: 'Kind', render: (r) => (r.kind === 'inclusion' ? 'Inclusion' : 'Exclusion') }, { key: 'body', label: 'Wording' }]} />}

@@ -369,6 +369,20 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 }
 @media (display-mode: standalone) { .topbar, .portal-top { padding-top: calc(8px + env(safe-area-inset-top)); } }
 
+/* ---------- projects: leads by customer, the lead page, job schedule, contracts ---------- */
+.projects { list-style: none; margin: 0; padding: 0; display: grid; } .projects li + li { border-top: 1px solid var(--line); }
+.projects a { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto; gap: 12px; align-items: center; padding: 10px 4px; color: var(--ink); text-decoration: none; border-radius: 8px; } .projects a:hover { background: var(--sunken); }
+.projects .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .projects .val { font-variant-numeric: tabular-nums; white-space: nowrap; } .cgroup h2 a { color: inherit; }
+.visits, .people, .filelist { list-style: none; margin: 0; padding: 0; display: grid; } .visits li, .filelist li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--line); }
+.visits li:first-child, .filelist li:first-child { border-top: 0; } .visits li.done { opacity: .7; } .people { margin-top: 10px; gap: 8px; } .filelist .link-btn { display: inline-flex; align-items: center; gap: 6px; text-align: left; } .filelist li > span { margin-left: auto; }
+.tl { display: grid; gap: 6px; overflow-x: auto; } .tl-row { display: grid; grid-template-columns: 96px minmax(420px, 1fr); align-items: center; gap: 8px; font-size: 13px; }
+.tl-lane { position: relative; height: 26px; border-radius: 6px; background: var(--sunken); } .tl-head .tl-lane { background: none; height: 18px; } .tl-head i { position: absolute; top: 0; font-style: normal; font-size: 11px; color: var(--muted); white-space: nowrap; border-left: 1px solid var(--line); padding-left: 3px; }
+.tl-lane em { position: absolute; top: 5px; height: 16px; border-radius: 4px; background: var(--c); } .tl-lane em.soft { opacity: .4; }
+.tl-lane u { position: absolute; top: 7px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--c); border: 2px solid var(--surface); box-sizing: border-box; } .tl-lane u.hollow { background: var(--surface); border-color: var(--c); }
+.tl-lane .today { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--bad); }
+.contract { display: grid; gap: 10px; } .contract h3 { margin: 8px 0 2px; font-size: 15px; } .contract p { margin: 0; white-space: pre-wrap; line-height: 1.55; }
+.sigblock { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink); } .sigblock img { display: block; height: 70px; max-width: 280px; object-fit: contain; object-position: left; background: #fff; border-bottom: 1.5px solid var(--ink); margin-bottom: 4px; }
+@media (max-width: 700px) { .projects a { grid-template-columns: 1fr; gap: 6px; } .tl-row { grid-template-columns: 70px minmax(420px, 1fr); } }
 /* ---------- walkthrough ---------- */
 .walk { display: grid; gap: 10px; min-width: 0; }
 .page:has(.walk) { max-width: none; }   /* a plan wants every inch of a big monitor */

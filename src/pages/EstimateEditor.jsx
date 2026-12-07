@@ -65,7 +65,7 @@ export function EstimateEditor() {
     if (!(await askConfirm({ title: 'Send this proposal?', message: 'You get a link to send the customer. Once it’s sent, the estimate is locked; to change it you make a new version.', confirmLabel: 'Create the link' }))) return
     if (await act(toast, () => rpc('proposal_publish', { p_estimate: id }), 'Proposal link created')) reload()
   }
-  const revise = async () => { await act(toast, async () => { const nid = await rpc('estimate_revise', { p_id: id }); nav(`/estimates/${nid}`) }, 'New version started') }
+  const revise = async () => { await act(toast, async () => { const nid = await rpc('estimate_revise', { p_id: id }); if (est.job_id && est.status !== 'accepted') await q(db('estimates').update({ job_id: est.job_id }).eq('id', nid)); nav(`/estimates/${nid}`) }, 'New version started') }
   const createJob = async (billing) => { await act(toast, async () => { const jid = await rpc('job_create_from_estimate', { p_estimate: id, p_billing: billing }); nav(`/jobs/${jid}`) }, 'Job created') }
   const live = data.links.find((l) => !l.revoked_at && !l.signed_at && new Date(l.expires_at) > new Date())
   const signed = data.links.find((l) => l.signed_at)

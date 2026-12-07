@@ -7,6 +7,7 @@ import { Crud, FormModal, History, Loading, Status, Tabs, cell } from '../compon
 import { BackLink, CopyLink, Icon, Pill, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
 import { DoneForm, Walkthrough } from './Walkthrough'
+import { Contracts, JobEstimate, JobSchedule } from './JobWork'
 import { CO_STATUS, CREW_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, fmtSize, money2 } from '../lib/format'
 import { jobFields, sqftFields } from './Jobs'
@@ -30,7 +31,7 @@ export function JobDetail() {
   if (loading || error) return <Loading error={error} />
   if (!data.dir) return <div className="empty"><h2>Job not found</h2></div>
   const j = { ...data.dir, ...(data.job || {}) }
-  const tabs = [['overview', 'Overview'], s.is('owner', 'pm', 'accounting') && ['costs', 'Costs'], ['permits', 'Permits and inspections'],
+  const tabs = [['overview', 'Overview'], money && ['estimate', 'Estimate'], money && ['contracts', 'Contracts'], seesWo && ['schedule', 'Schedule'], s.is('owner', 'pm', 'accounting') && ['costs', 'Costs'], ['permits', 'Permits and inspections'],
     ['walk', 'Plans and walkthrough'], s.is('owner', 'estimator', 'pm', 'accounting') && ['changes', 'Change orders'], s.is('owner', 'pm', 'accounting') && ['billing', 'Billing'], ['files', 'Files and field'], ['history', 'History']].filter(Boolean)
   const bump = () => { reload(); setTick((t) => t + 1) }
   return (
@@ -42,6 +43,9 @@ export function JobDetail() {
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'overview' && <Overview j={j} data={data} reload={bump} />}
+      {tab === 'estimate' && <JobEstimate j={j} />}
+      {tab === 'contracts' && <Contracts job={j} />}
+      {tab === 'schedule' && <JobSchedule j={j} data={data} reload={bump} go={setTab} />}
       {tab === 'costs' && <Costs j={j} />}
       {tab === 'permits' && <Permits j={j} wos={data.wos} />}
       {tab === 'walk' && <Walkthrough jobId={j.id} />}
