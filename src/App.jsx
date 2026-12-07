@@ -27,6 +27,7 @@ const Crews = P(() => import('./pages/Crews'), 'Crews')
 const CrewDetail = P(() => import('./pages/CrewDetail'), 'CrewDetail')
 const Payables = P(() => import('./pages/Payables'), 'Payables')
 const Billing = P(() => import('./pages/Billing'), 'Billing')
+const Financials = P(() => import('./pages/Financials'), 'Financials')
 const PayApp = P(() => import('./pages/PayApp'), 'PayApp')
 const Time = P(() => import('./pages/Time'), 'Time')
 const Settings = P(() => import('./pages/Settings'), 'Settings')
@@ -97,6 +98,7 @@ function OfficeApp() {
           <Route path="/crews" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Crews /></Only>} />
           <Route path="/crews/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={CrewDetail} /></Only>} />
           <Route path="/payables" element={<Only roles={['owner', 'pm', 'accounting']}><Payables /></Only>} />
+          <Route path="/financials" element={<Only roles={['owner', 'pm', 'accounting']}><Financials /></Only>} />
           <Route path="/billing" element={<Only roles={['owner', 'pm', 'accounting']}><Billing /></Only>} />
           <Route path="/pay-apps/:id" element={<Only roles={['owner', 'pm', 'accounting']}><ById C={PayApp} /></Only>} />
           <Route path="/takeoff/:id" element={<Only roles={['owner', 'estimator', 'pm', 'scheduler', 'accounting']}><ById C={Takeoff} /></Only>} />

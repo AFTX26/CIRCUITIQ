@@ -25,6 +25,7 @@ const NAV = [
   ['sect', 'Money'],
   ['/payables', 'Crew pay', Icon.fees, ['owner', 'pm', 'accounting']],
   ['/billing', 'Billing', Icon.receipt, ['owner', 'pm', 'accounting']],
+  ['/financials', 'Financials', Icon.chart, ['owner', 'pm', 'accounting']],
   ['sect', ''],
   ['/settings', 'Settings', Icon.settings, ['owner']],
 ]

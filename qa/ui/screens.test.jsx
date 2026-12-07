@@ -489,6 +489,27 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('lead1', '/crew/pay', [], ['Inspection fees'])
     await admin("delete from work_inspections where kind = 'post' and fee = 150 and signed_name = 'Lee Lead'")
   })
+  it('financials: a bill split between a job and overhead, paid, and showing on the job; vendors and the chart of accounts', async () => {
+    let v = await open('owner', '/financials'); await shows(v, 'No bills yet'); await v.check(['Financials', 'accrual method', 'Open bills', 'Past due', 'Add a bill', 'Add a receipt'])
+    await v.tab('Chart of accounts', ['1000', 'Operating checking', 'Accounts payable', 'Materials', 'Job cost', 'Overhead expense', 'the system posts here'])
+    await v.tab('Vendors', ['Add the supply houses']); v.done(); cleanup()
+    await admin("insert into vendors (company_id, name, terms_days, default_account_id) select a.company_id, 'Elliott Electric Supply', 15, a.id from fin_accounts a join profiles p on p.company_id = a.company_id where p.email = 'owner@a.test' and a.sys = 'materials'")
+    v = await open('owner', '/financials'); await shows(v, 'No bills yet'); click(v.container, 'Add a bill'); let d = await dialog()
+    const sel = (label) => d.querySelector(`select[aria-label="${label}"]`); const opt = (el, text) => [...el.options].find((o) => o.textContent.includes(text)).value
+    const vend = d.querySelector('select'); fireEvent.change(vend, { target: { value: opt(vend, 'Elliott') } })
+    await waitFor(() => expect(sel('Line 1 account').selectedOptions[0].textContent).toContain('Materials'))   // the vendor's usual account fills in
+    fireEvent.change(sel('Line 1 job'), { target: { value: opt(sel('Line 1 job'), 'Lot 14 Sage Meadow') } }); fireEvent.change(sel('Line 1 phase'), { target: { value: 'rough' } })
+    fireEvent.change(d.querySelector('input[aria-label="Line 1 amount"]'), { target: { value: '812.40' } })
+    click(d, 'Add a line'); fireEvent.change(sel('Line 2 account'), { target: { value: opt(sel('Line 2 account'), 'Vehicle and fuel') } }); fireEvent.change(sel('Line 2 job'), { target: { value: '' } })
+    fireEvent.change(d.querySelector('input[aria-label="Line 2 amount"]'), { target: { value: '60' } }); expect(d.textContent).toContain('Total $872.40')
+    click(d, 'Save'); await shows(v, 'Elliott Electric Supply'); await v.check(['$872.40', 'J-1 Lot 14 Sage Meadow', 'Due ', '1 to pay'])
+    fireEvent.click(v.container.querySelector('tr.click')); d = await dialog(); click(d, 'Mark paid'); fireEvent.change(d.querySelector('input[aria-label="Check or reference"]'), { target: { value: 'Check 1042' } }); click(d, 'Record the payment')
+    await shows(v, 'Nothing matches'); fireEvent.change(v.container.querySelector('select[aria-label="Status"]'), { target: { value: 'paid' } }); await shows(v, 'Paid '); v.done(); cleanup()
+    await see('owner', `/jobs/${ID.job}?tab=costs`, ['Elliott Electric Supply', '$812.40'])
+    await see('pm', '/financials', ['Open bills'], ['Add a bill'])
+    await see('sched', '/financials', ['Not available'])
+    await admin('delete from bills'); await admin("delete from vendors where name = 'Elliott Electric Supply'")
+  })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
     click(v.container, 'Add an individual'); const d = await dialog()
