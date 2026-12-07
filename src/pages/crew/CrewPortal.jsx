@@ -53,10 +53,17 @@ export function CrewHome() {
   )
 }
 
+// Work finished by a Wednesday is paid the Friday of the following week, which leaves time for the post-work inspection.
+export function payDate(completedAt) {
+  const d = new Date(completedAt); d.setHours(12, 0, 0, 0)
+  d.setDate(d.getDate() + ((3 - d.getDay() + 7) % 7) + 9)
+  return d
+}
+
 export function CrewPay() {
   const toast = useToast(); const [open, setOpen] = useState(null); const [name, setName] = useState(''); const [busy, setBusy] = useState(false)
   const { data, loading, error, reload } = useLoad(async () => {
-    const [invoices, wos, co] = await Promise.all([q(db('crew_invoices').select('*').order('number', { ascending: false })), q(db('work_orders').select('id, number, status, total_amount, holdback_amount, holdback_released_at, address, phase')), q(db('companies').select('waiver_text, pay_cycle').maybeSingle())])
+    const [invoices, wos, co] = await Promise.all([q(db('crew_invoices').select('*').order('number', { ascending: false })), q(db('work_orders').select('id, number, status, total_amount, holdback_amount, holdback_released_at, address, phase, job_name, scheduled_start, target_start, completed_at').order('number', { ascending: false })), q(db('companies').select('waiver_text, pay_cycle').maybeSingle())])
     return { invoices, wos, co }
   }, [])
   if (loading || error) return <Loading error={error} />
@@ -68,9 +75,27 @@ export function CrewPay() {
     setBusy(true)
     try { await rpc('crew_invoice_confirm', { p_id: open.id, p_signer: name }); toast('Confirmed. It goes into the next payment run.'); setOpen(null); setName(''); reload() } catch (e) { toast(e.message, 'bad') } finally { setBusy(false) }
   }
+  const live = data.wos.filter((w) => !['draft', 'void', 'declined', 'expired'].includes(w.status))
+  const ahead = live.filter((w) => ['sent', 'date_proposed', 'accepted', 'scheduled', 'rework'].includes(w.status)), owed = live.filter((w) => ['complete', 'invoiced'].includes(w.status))
   return (
     <>
-      <h1>Pay</h1>
+      <h1>Schedule and pay</h1>
+      <div className="grid2">
+        <div className="kpi"><div className="k">Work scheduled ahead</div><div className="v">{money2(sum(ahead, 'total_amount'))}</div><div className="s">{ahead.length} work order{ahead.length === 1 ? '' : 's'} not finished yet</div></div>
+        <div className="kpi"><div className="k">Finished, not paid yet</div><div className="v">{money2(sum(owed, 'total_amount'))}</div><div className="s">Finished by a Wednesday, paid the Friday of the next week, once the inspection is signed off</div></div>
+      </div>
+      <div className="card" style={{ margin: '14px 0' }}>
+        <h2>All your work</h2>
+        {!live.length ? <p className="muted">No work orders yet.</p> : <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th>Work order</th><th>Where</th><th>Start</th><th>Status</th><th className="num">Pays</th><th>Pay date</th></tr></thead>
+          <tbody>{live.map((w) => (
+            <tr key={w.id}><td><Link to={`/crew/work-orders/${w.id}`}><strong>WO-{w.number}</strong> {CREW_PHASES[w.phase]}</Link></td><td>{w.job_name}<div className="small muted">{w.address}</div></td>
+              <td>{w.scheduled_start ? <>{fmtDate(w.scheduled_start)}<div className="small muted">confirmed</div></> : w.target_start ? <>{fmtDate(w.target_start)}<div className="small muted">estimated</div></> : '—'}</td>
+              <td><Status map={WO_STATUS} value={w.status} /></td><td className="num">{money2(w.total_amount)}</td>
+              <td>{w.status === 'paid' ? 'Paid' : w.completed_at ? fmtDate(payDate(w.completed_at).toISOString()) : ''}</td></tr>))}</tbody>
+        </table></div>}
+      </div>
+      <h2>Pay</h2>
       <div className="grid2">
         <div className="kpi"><div className="k">Waiting for approval</div><div className="v">{money2(sum(pendingApproval, 'total_amount'))}</div><div className="s">Work you marked complete</div></div>
         <div className={`kpi ${st('pending_confirm').length ? 'alert' : ''}`}><div className="k">For you to confirm</div><div className="v">{money2(sum(st('pending_confirm')))}</div><div className="s">{st('pending_confirm').length ? 'Confirm below to get paid' : 'Nothing to confirm'}</div></div>

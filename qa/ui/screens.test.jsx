@@ -154,7 +154,9 @@ describe('crew lead', () => {
     await see('lead1', '/crew', ['Rough Riders', 'Rough-in · 14 Sage Meadow Ln', '$1,300.00'], ['Trim Team', '$795.00', 'Backlog'])
     await see('lead1', `/crew/work-orders/${ID.wo}`, ['Rough-in', 'Bluebonnet Homes', '$1,300.00', '2,650 sq ft under roof', 'Approved and paid'], ['$3,486.94'])
     await see('lead1', `/crew/work-orders/${ID.wo2}`, ['This work order isn’t yours anymore'], ['$795.00'])
-    await see('lead1', '/crew/pay', ['Paid this year', '$1,300.00', 'Invoice 1'], ['$715.50', '$79.50'])
+    await see('lead1', '/crew/pay', ['Paid this year', '$1,300.00', 'Invoice 1', 'Schedule and pay', 'All your work', 'WO-1', 'Work scheduled ahead', 'paid the Friday of the next week'], ['$715.50', '$79.50'])
+    const { payDate } = await import('../../src/pages/crew/CrewPortal.jsx'); const day = (x) => payDate(x).toDateString()
+    expect([day('2026-12-07T15:00:00'), day('2026-12-09T15:00:00'), day('2026-12-10T15:00:00')]).toEqual(['Fri Dec 18 2026', 'Fri Dec 18 2026', 'Fri Dec 25 2026'])   // Mon and Wed: next week's Friday; Thu rolls a week
     await see('lead1', '/crew/compliance', ['Everything is current', 'Signed by Lou Lead', 'W-9: w9.pdf', 'J-1001'])
     await see('lead1', '/work-orders', ['Rough Riders'], ['WO-2'])      // office routes don't exist for a crew lead: lands on the crew home
     await see('lead1', '/settings', ['Rough Riders'], ['Company name'])
