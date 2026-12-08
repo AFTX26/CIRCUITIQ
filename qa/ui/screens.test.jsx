@@ -813,6 +813,31 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0; await admin(`delete from time_entries where employee_id = '${e.id}' and note = 'payroll-test'`) }
     const sc = await open('sched', '/time'); await shows(sc, 'Schedule'); expect(sc.container.textContent).not.toContain('Payroll hours'); sc.done()
   }, 60000)
+  it('signing: the link is sent from the app, the signer agrees to sign electronically, and an owner countersigns a contract', async () => {
+    const [o] = await admin("select id, company_id from profiles where email = 'owner@a.test'")
+    const [job] = await admin(`select id from jobs where company_id = '${o.company_id}' order by number limit 1`)
+    const [k] = await admin(`insert into contracts (company_id, job_id, title, body) values ('${o.company_id}', '${job.id}', 'Countersign test agreement', 'The contractor will wire the house for the agreed price, as written here.') returning id`)
+    try {
+      const v = await open('owner', `/jobs/${job.id}?tab=contracts`); await shows(v, 'Countersign test agreement')
+      const card = () => [...v.container.querySelectorAll('.card')].find((c) => /Countersign test agreement/.test(c.textContent))
+      click(card(), 'Send for signature'); await shows(v, 'Or send it from here')
+      fireEvent.change(card().querySelector('input[type="email"]'), { target: { value: 'bo@builder.test' } }); click(card(), 'Email or text the link'); await shows(v, 'Link sent to bo@builder.test')
+      click(card(), 'Send a reminder'); await shows(v, 'Reminder sent to bo@builder.test'); v.done()
+      const [l] = await admin(`select token, send_count from sign_links where ref_id = '${k.id}' and revoked_at is null`); expect(l.send_count).toBe(2)
+      const [{ n }] = await admin(`select count(*)::int as n from outbox where link = '/sign/${l.token}'`); expect(n).toBe(2)
+      // the customer's page: no accepting until the box is ticked
+      const c = await open(null, `/sign/${l.token}`); await c.check(['Countersign test agreement', 'I agree to sign this document electronically', 'Accept and sign'])
+      expect([...c.container.querySelectorAll('button')].find((b) => b.textContent === 'Accept and sign').disabled).toBe(true)
+      fireEvent.click(c.container.querySelector('.consent input')); expect([...c.container.querySelectorAll('button')].find((b) => b.textContent === 'Accept and sign').disabled).toBe(false); c.done()
+      await admin(`select set_config('role', 'anon', true), sign_submit('${l.token}', 'accepted', 'Bo Builder', 'Owner', 'data:image/png;base64,iVBORw0KGgo=', true)`)
+      const w = await open(null, `/sign/${l.token}`); await w.check(['Accepted and signed by', 'Bo Builder', 'to countersign']); w.done()
+      const p = await open('pm', `/jobs/${job.id}?tab=contracts`); await shows(p, 'Waiting for an owner to countersign'); expect([...p.container.querySelectorAll('button')].some((b) => b.textContent === 'Countersign')).toBe(false); p.done()
+      const ow = await open('owner', `/jobs/${job.id}?tab=contracts`); await shows(ow, 'Waiting for an owner to countersign'); click(ow.container, 'Countersign'); await shows(ow, 'Your signature here is the company’s'); ow.done()
+      await admin(`select t.as_user('${o.id}'), contract_countersign('${k.id}', 'Olivia Owner', 'Owner', 'data:image/png;base64,iVBORw0KGgo=')`)
+      const done = await open(null, `/sign/${l.token}`); await done.check(['Olivia Owner', 'Countersigned electronically', 'This contract is fully signed']); done.done()
+      const again = await open('owner', `/jobs/${job.id}?tab=contracts`); await shows(again, 'Countersigned by Olivia Owner'); await shows(again, 'fully signed'); again.done()
+    } finally { await admin(`select set_config('app.contract_decide', '1', true); delete from sign_links where ref_id = '${k.id}'; delete from outbox where to_addr = 'bo@builder.test'; delete from contracts where id = '${k.id}'`).catch(() => {}) }
+  }, 60000)
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up

@@ -1,5 +1,6 @@
 // One job. What shows depends on the role: the scheduler works readiness, work orders, permits and inspections;
 // money (contract, costs, billing) shows only to the roles that may see it.
+import { SendLink } from '../components/SendLink'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile, removeFile } from '../lib/db'
@@ -263,7 +264,7 @@ function ChangeOrders({ j, reload }) {
   }
   return (
     <div className="stack">
-      {link && <div className="card"><h2>Signing link</h2><p className="muted small">Send this to the customer. When they sign, the contract and the schedule of values update by themselves.</p><CopyLink link={link} label="Change order link" /></div>}
+      {link && <div className="card"><h2>Signing link</h2><p className="muted small">Send this to the customer. When they sign, the contract and the schedule of values update by themselves.</p><CopyLink link={link} label="Change order link" /><SendLink link={link} /></div>}
       <Crud title="Change orders" table="change_orders" where={(b) => b.eq('job_id', j.id)} order="number" asc noun="change order" canWrite={can} canDelete={false} base={{ job_id: j.id }} reloadKey={tick}
         fields={[{ key: 'title', label: 'Title', required: true, span2: true }, { key: 'amount', label: 'Amount', type: 'money', hint: 'negative for a credit' }, { key: 'description', label: 'What changes', type: 'textarea', rows: 4 }]}
         beforeSave={(v, row) => { if (row?.id && !['draft', 'sent'].includes(row.status)) throw new Error('This change order was decided; it can only be voided.'); return v }}

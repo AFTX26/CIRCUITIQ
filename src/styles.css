@@ -616,3 +616,4 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .jobs-wos { min-width: 230px; } .jobs-wos > div + div { margin-top: 6px; }
 .jobs-name { min-width: 220px; }
 @media (max-width: 700px) { .tbl td.jobs-name { display: block; min-width: 0; } .tbl td.jobs-name > div { display: block; text-align: left; } }
+.send-link { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-strong); } .check.consent { align-items: flex-start; gap: 10px; line-height: 1.4; } .check.consent input { margin-top: 3px; flex: none; }

@@ -1,5 +1,6 @@
 // One estimate: square feet under roof, lines priced from assemblies, the bid recap, scope, and the proposal link.
 // The totals shown while typing come from lib/estimate.js; the stored total is recalculated by the database on save.
+import { SendLink } from '../components/SendLink'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
@@ -97,7 +98,7 @@ export function EstimateEditor() {
       </div>
       {est.status !== 'draft' && <div className="callout">This estimate was sent, so it’s locked. Use Revise to make a new version.</div>}
       {signed && <div className={`callout ${signed.decision === 'accepted' ? 'good' : 'bad'}`}><strong>{signed.decision === 'accepted' ? 'Accepted' : 'Declined'}</strong> by {signed.signer_name}{signed.signer_title ? `, ${signed.signer_title}` : ''} on {fmtDateTime(signed.signed_at)}.</div>}
-      {live && <div className="card"><h2>Proposal link</h2><p className="muted small">Send this to the customer. {live.viewed_at ? `Opened ${fmtDateTime(live.viewed_at)}.` : 'Not opened yet.'}</p><CopyLink link={`${window.location.origin}/sign/${live.token}`} label="Proposal link" /></div>}
+      {live && <div className="card"><h2>Proposal link</h2><p className="muted small">Send this to the customer. {live.viewed_at ? `Opened ${fmtDateTime(live.viewed_at)}.` : 'Not opened yet.'}</p><CopyLink link={`${window.location.origin}/sign/${live.token}`} label="Proposal link" /><SendLink link={`/sign/${live.token}`} /></div>}
 
       <div className="grid2">
         <div className="card stack">

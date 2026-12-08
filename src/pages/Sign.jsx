@@ -32,7 +32,7 @@ export function SignaturePad({ onChange }) {
 
 export function Sign() {
   const { token } = useParams(); const toast = useToast()
-  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [name, setName] = useState(''); const [title, setTitle] = useState(''); const [sig, setSig] = useState(null); const [busy, setBusy] = useState(false)
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [name, setName] = useState(''); const [title, setTitle] = useState(''); const [sig, setSig] = useState(null); const [busy, setBusy] = useState(false); const [agree, setAgree] = useState(false)
   const load = async () => {
     if (!configured) { setErr('This site isn’t connected yet.'); return }
     const { data, error } = await supabase.rpc('sign_get', { p_token: token })
@@ -43,7 +43,7 @@ export function Sign() {
     if (name.trim().length < 2) { toast('Type your full name.', 'bad'); return }
     if (decision === 'accepted' && !sig) { toast('Draw your signature to accept.', 'bad'); return }
     setBusy(true)
-    const { error } = await supabase.rpc('sign_submit', { p_token: token, p_decision: decision, p_name: name, p_title: title, p_signature: decision === 'accepted' ? sig : null })
+    const { error } = await supabase.rpc('sign_submit', { p_token: token, p_decision: decision, p_name: name, p_title: title, p_signature: decision === 'accepted' ? sig : null, p_consent: decision === 'accepted' ? agree : null })
     setBusy(false)
     if (error) toast(error.message, 'bad'); else load()
   }
@@ -99,11 +99,13 @@ export function Sign() {
             <div className="form"><Field label="Your full name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field><Field label="Title" hint="optional"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field></div>
             <Field label="Signature"><SignaturePad onChange={setSig} /></Field>
             <p className="small muted" style={{ margin: 0 }}>By accepting, you agree to this {d.kind === 'proposal' ? 'proposal' : d.kind === 'contract' ? 'contract' : 'change order'} and that your typed name and drawn signature are your electronic signature.</p>
-            <div className="row"><button className="btn good" disabled={busy} onClick={() => submit('accepted')}>Accept and sign</button><button className="btn ghost" disabled={busy} onClick={() => submit('declined')}>Decline</button></div>
+            <label className="check consent"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /><span>I agree to sign this document electronically and to receive my copy electronically. I can ask {d.snapshot?.company?.name || 'the contractor'} for a paper copy instead.</span></label>
+            <div className="row"><button className="btn good" disabled={busy || !agree} onClick={() => submit('accepted')}>Accept and sign</button><button className="btn ghost" disabled={busy} onClick={() => submit('declined')}>Decline</button></div>
           </div>
         ) : <div className={`callout ${d.state === 'accepted' ? 'good' : d.state === 'declined' ? 'bad' : 'warn'}`}>
           {d.state === 'accepted' && <>Accepted and signed by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.
-            {d.signature && <div className="sigblock"><img src={d.signature} alt={`Signature of ${d.signer_name}`} /><div><strong>{d.signer_name}</strong>{d.signer_title && <span>, {d.signer_title}</span>}</div><div className="small muted">Signed electronically {fmtDateTime(d.signed_at)}</div></div>}</>}
+            {d.signature && <div className="sigblock"><img src={d.signature} alt={`Signature of ${d.signer_name}`} /><div><strong>{d.signer_name}</strong>{d.signer_title && <span>, {d.signer_title}</span>}</div><div className="small muted">Signed electronically {fmtDateTime(d.signed_at)}</div></div>}
+            {d.kind === 'contract' && (d.countersign ? <div className="sigblock"><img src={d.countersign.signature} alt={`Signature of ${d.countersign.name}`} /><div><strong>{d.countersign.name}</strong>{d.countersign.title && <span>, {d.countersign.title}</span>}<span> for {d.snapshot?.company?.name}</span></div><div className="small muted">Countersigned electronically {fmtDateTime(d.countersign.at)}. This contract is fully signed.</div></div> : <div className="small muted" style={{ marginTop: 8 }}>Waiting for {d.snapshot?.company?.name || 'the contractor'} to countersign. This page will show both signatures once they have.</div>)}</>}
           {d.state === 'declined' && <>Declined by <strong>{d.signer_name}</strong> on {fmtDateTime(d.signed_at)}.</>}
           {d.state === 'expired' && 'This link has expired. Ask the contractor for a new one.'}
           {d.state === 'revoked' && 'This version was replaced. Ask the contractor for the current link.'}

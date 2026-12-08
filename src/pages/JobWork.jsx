@@ -5,6 +5,8 @@ import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormModal, Loading, Status, cell } from '../components/forms'
 import { CopyLink, Field, Icon, Modal, Pill, askConfirm, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
+import { SendLink } from '../components/SendLink'
+import { SignaturePad } from './Sign'
 import { CREW_PHASES, EST_STATUS, WO_PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, money2, todayISO } from '../lib/format'
 import { BLANKS, blanksLeft, fillContract } from '../lib/contracts'
@@ -46,7 +48,7 @@ const K_STATUS = { draft: ['Draft', '#5A667B'], sent: ['Sent for signature', '#1
 export function Contracts({ job, lead }) {
   const j = job || { name: lead.title, customer_name: lead.customer_name, address: lead.address, city: lead.city, plan_name: lead.plan_name }
   const key = job ? (job.lead_id ? ['lead_id', job.lead_id] : ['job_id', job.id]) : ['lead_id', lead.id], owner = job ? { job_id: job.id } : { lead_id: lead.id }
-  const s = useSession(); const toast = useToast(); const [tick, setTick] = useState(0); const [add, setAdd] = useState(false), [edit, setEdit] = useState(null), [link, setLink] = useState(null)
+  const s = useSession(); const toast = useToast(); const [tick, setTick] = useState(0); const [add, setAdd] = useState(false), [edit, setEdit] = useState(null), [link, setLink] = useState(null), [counter, setCounter] = useState(null)
   const can = s.is('owner', 'pm', 'estimator'); const again = () => setTick((t) => t + 1)
   const { data, loading, error } = useLoad(async () => {
     const [rows, templates] = await Promise.all([q(db('contracts').select('*').eq(key[0], key[1]).order('number')), q(db('contract_templates').select('id, name, body').eq('active', true).order('name'))])
@@ -74,17 +76,19 @@ export function Contracts({ job, lead }) {
         : data.rows.map((r) => (
           <div className="card" key={r.id}>
             <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><h2 style={{ margin: 0 }}>{r.number}. {r.title}</h2><Status map={K_STATUS} value={r.status} /></div>
-            <p className="small muted" style={{ margin: '4px 0 10px' }}>{r.status === 'signed' ? `Signed by ${r.signed_by_name} on ${fmtDate(r.signed_at)}.` : r.status === 'declined' ? `Declined by ${r.signed_by_name}.` : r.status === 'sent' ? (r.link?.viewed_at ? `Opened by the customer ${fmtDate(r.link.viewed_at)}; not signed yet.` : 'Sent; not opened yet.')
+            <p className="small muted" style={{ margin: '4px 0 10px' }}>{r.status === 'signed' ? `Signed by ${r.signed_by_name} on ${fmtDate(r.signed_at)}. ${r.countersigned_at ? `Countersigned by ${r.countersigned_name} on ${fmtDate(r.countersigned_at)}: fully signed.` : 'Waiting for an owner to countersign.'}` : r.status === 'declined' ? `Declined by ${r.signed_by_name}.` : r.status === 'sent' ? (r.link?.viewed_at ? `Opened by the customer ${fmtDate(r.link.viewed_at)}; not signed yet.` : 'Sent; not opened yet.')
               : r.status === 'draft' ? (blanksLeft(r.body).length ? `Blanks to fill before sending: ${blanksLeft(r.body).join(', ')}` : 'Draft. Read it through, then send it for signature.') : 'Void.'}</p>
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <button className="btn small" onClick={() => setEdit(r)}>{r.status === 'draft' && can ? <>{Icon.edit}Edit</> : 'Read'}</button>
               {can && ['draft', 'sent'].includes(r.status) && <button className="btn small primary" onClick={() => send(r)}>{Icon.send}{r.status === 'sent' ? 'New link' : 'Send for signature'}</button>}
               {r.link && r.status !== 'draft' && <a className="btn small" href={url(r.link.token)} target="_blank" rel="noreferrer">{r.status === 'signed' ? 'Open the signed copy' : 'Open what the customer sees'}</a>}
+              {r.status === 'signed' && !r.countersigned_at && s.is('owner') && <button className="btn small primary" onClick={() => setCounter(r)}>{Icon.edit}Countersign</button>}
               {can && ['declined', 'void', 'signed'].includes(r.status) && <button className="btn small ghost" onClick={() => copy(r)}>{Icon.copy}Copy to a new draft</button>}
               {can && ['draft', 'sent', 'declined'].includes(r.status) && (r.status === 'draft' ? <button className="btn small ghost danger" onClick={() => remove(r)}>{Icon.trash}Delete</button> : <button className="btn small ghost" onClick={() => voidIt(r)}>Void</button>)}
             </div>
-            {link?.id === r.id && <div style={{ marginTop: 12 }}><p className="muted small" style={{ margin: '0 0 6px' }}>Send this link to the customer. You’re told when they sign.</p><CopyLink link={link.url} label="Contract link" /></div>}
+            {link?.id === r.id && <div style={{ marginTop: 12 }}><p className="muted small" style={{ margin: '0 0 6px' }}>Send this link to the customer. You’re told when they sign.</p><CopyLink link={link.url} label="Contract link" /><SendLink link={link.url} /></div>}
           </div>))}
+      {counter && <Countersign contract={counter} onClose={() => setCounter(null)} onDone={() => { setCounter(null); again() }} />}
       {add && <FormModal title="New contract" saveLabel="Create draft" onClose={() => setAdd(false)} onSave={create} initial={{ title: 'Electrical work agreement', template_id: data.templates[0]?.id || '' }}
         fields={[{ key: 'template_id', label: 'Start from', type: 'select', options: [...data.templates.map((t) => [t.id, t.name]), ['', 'A blank page']] }, { key: 'title', label: 'Title', required: true }]}>
         <p className="muted small" style={{ margin: 0 }}>The customer, project, address and today’s date are filled in{job ? ', with the contract amount, from this job' : ' from this lead'}. You can edit every word before sending.</p></FormModal>}
@@ -93,6 +97,19 @@ export function Contracts({ job, lead }) {
           fields={[{ key: 'title', label: 'Title', required: true, span2: true }, { key: 'body', label: 'Wording', type: 'textarea', rows: 18, span2: true, hint: 'A line starting with # is a heading' }]} />
         : <Modal title={`${edit.number}. ${edit.title}`} wide onClose={() => setEdit(null)} footer={<button className="btn" onClick={() => setEdit(null)}>Close</button>}><ContractBody body={edit.body} /></Modal>)}
     </div>
+  )
+}
+
+// The owner signs for the company after the customer has. Both signatures then show on the customer's copy.
+function Countersign({ contract, onClose, onDone }) {
+  const s = useSession(); const toast = useToast(); const [name, setName] = useState(s.profile?.full_name || ''), [title, setTitle] = useState('Owner'), [sig, setSig] = useState(null), [busy, setBusy] = useState(false)
+  const go = async () => { setBusy(true); const ok = await act(toast, () => rpc('contract_countersign', { p_id: contract.id, p_name: name, p_title: title, p_signature: sig }), 'Countersigned. The contract is fully signed.'); setBusy(false); if (ok) onDone() }
+  return (
+    <Modal title={`Countersign: ${contract.title}`} onClose={onClose} footer={<button className="btn good" disabled={busy || name.trim().length < 2 || !sig} onClick={go}>Countersign</button>}>
+      <p className="muted" style={{ margin: 0 }}>{contract.signed_by_name} signed on {fmtDate(contract.signed_at)}. Your signature here is the company’s, and it shows on the customer’s copy.</p>
+      <div className="form"><Field label="Your full name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field><Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field></div>
+      <Field label="Signature"><SignaturePad onChange={setSig} /></Field>
+    </Modal>
   )
 }
 
