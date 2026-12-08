@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   while (history.length && history[0].role !== "user") history.shift();
 
   // as the person asking: their sign-in, their role, their company
-  const me = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
+  const me = createClient(URL_, ANON || (req.headers.get("apikey") ?? ""), { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
   const { data: figures, error } = await me.rpc("ai_context");
   if (error) return json({ error: error.message }, /JWT|sign/i.test(error.message) ? 401 : 403);
 
