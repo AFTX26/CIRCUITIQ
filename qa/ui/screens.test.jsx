@@ -577,7 +577,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     let d = await dialog(); await waitFor(() => expect(d.textContent).toContain('Crew invoice')); expect(d.textContent).toMatch(/\d+ lines?/); click(d, 'Close')
     const jobRow = [...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('J-')); fireEvent.click(jobRow)
     await shows(v, 'Profit and loss for the job'); await v.check(['Back to the whole company', 'Open this job’s budget and costs'], ['Net profit', 'By job']); v.done(); cleanup()
-    await see('scheduler', '/financials?tab=reports', [], ['Gross profit'])
+    await see('sched', '/financials?tab=reports', [], ['Gross profit'])
     v = await open('owner', '/financials?tab=balance'); await shows(v, 'Liabilities and equity')
     await v.check(['Assets', '1000 Operating checking', '1200 Accounts receivable', 'invoices not yet collected', 'Crew pay owed', 'Total equity', 'Owed to the company', 'Bills to pay', 'Not due yet', 'Payroll clearing'])
     const cells = (label) => [...v.container.querySelectorAll('tr')].find((r) => r.firstChild?.textContent.startsWith(label)).lastChild.textContent
@@ -595,6 +595,20 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await waitFor(() => expect(d.textContent).toContain('Reconciled. The 2 statement lines')); await waitFor(() => expect(d.textContent).toContain('Reconciled by')); v.done(); cleanup()
     expect(await one("select statement_balance::float as b, lines from bank_recons")).toEqual({ b: 2880, lines: 2 })
     await admin('delete from bank_recons'); await admin('delete from bank_txns'); await admin("update fin_accounts set opening_balance = 0, opening_date = null")
+  })
+  it('every home page has the work map and a calendar by day, week and month', async () => {
+    await admin("insert into schedule_items (company_id, employee_id, job_id, work_date, task) select p.company_id, p.id, $1, (now() at time zone 'America/Chicago')::date, 'Calendar test task' from profiles p where p.role = 'employee' and p.full_name like 'Manny%'", [ID.job])
+    let v = await open('owner', '/'); await shows(v, 'Work map and schedule'); await shows(v, 'Calendar test task')
+    await v.check(['Everyone', 'Mine', 'Day', 'Week', 'Month', 'Today', 'Scheduled work', 'Work order'])
+    const cal = v.container.querySelector('.mywork')
+    click(cal, 'Month'); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeTruthy()); expect(cal.querySelectorAll('.cal-cell').length % 7).toBe(0); expect(cal.querySelector('.cal-cell.today').textContent).toContain('Calendar test task')
+    fireEvent.click(cal.querySelector('.cal-cell.today .cal-num')); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeNull()); await shows(v, 'Lot 14 Sage Meadow'); expect(cal.textContent).toContain('Manny')   // the day view names who and where
+    click(cal, 'Mine'); await waitFor(() => expect(cal.textContent).not.toContain('Calendar test task'))
+    click(cal, 'Week'); v.done(); cleanup()
+    v = await open('emp', '/field'); await shows(v, 'My work: map and schedule'); await shows(v, 'Calendar test task'); await v.check(['Day', 'Week', 'Month'], ['Everyone', '$']); v.done(); cleanup()
+    v = await open('lead1', '/crew'); await shows(v, 'My work: map and schedule'); await v.check(['Day', 'Week', 'Month'], ['Calendar test task', 'Everyone']); v.done(); cleanup()
+    await see('est', '/', ['Work map and schedule'], ['Calendar test task'])
+    await admin("delete from schedule_items where task = 'Calendar test task'")
   })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')

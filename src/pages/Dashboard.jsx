@@ -9,6 +9,7 @@ import { Loading, WORDS } from '../components/forms'
 import { Icon, Pill } from '../components/ui'
 import { WeatherCard } from '../components/Weather'
 import { useSession } from '../lib/session'
+import { MyWork } from '../components/MyWork'
 
 const short = (n) => { const v = Number(n) || 0; return v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 10000 ? `$${Math.round(v / 1000)}K` : money(v) }
 const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -84,6 +85,8 @@ export function Dashboard() {
       {d.over_budget?.length > 0 && (
         <div className="callout warn"><strong>Over budget:</strong> {d.over_budget.map((j, i) => <span key={j.job_id}>{i > 0 && ', '}<Link to={`/jobs/${j.job_id}`}>J-{j.number} {j.name}</Link> ({money(j.cost)} against {money(j.budget)})</span>)}</div>
       )}
+
+      <MyWork />
 
       <div className="home-3">
         <WeatherCard where={s.company.address} title="Weather" empty={<section className="card wx"><h2 className="wx-h">Weather</h2><p className="muted small" style={{ marginTop: 10 }}>Add your company’s address under {owner ? <Link to="/settings">Settings</Link> : 'Settings'} to see the week’s job-site weather here.</p></section>} />

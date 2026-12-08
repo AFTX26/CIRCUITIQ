@@ -1,5 +1,6 @@
 // The field app for in-house hourly employees: today's schedule, the time clock, and on each job the plans, a daily
 // report, a material request and photos. An employee sees job names and addresses, never contract amounts.
+import { MyWork } from '../../components/MyWork'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../../lib/db'
@@ -50,6 +51,7 @@ export function FieldHome() {
           <div className="row between"><Link to={`/field/jobs/${i.job_id}`}><strong>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : 'Job'}</strong></Link><label className="check"><input type="checkbox" checked={i.done} onChange={(e) => tick(i, e.target.checked)} />Done</label></div>
           <div className="small muted">{[job[i.job_id]?.address, job[i.job_id]?.city].filter(Boolean).join(', ')}</div>{i.task && <div>{i.task}</div>}</div>)}
       </section>
+      <MyWork />
       {later.length > 0 && <section className="stack gap-s"><h2>Coming up</h2>{later.map((i) => <Link key={i.id} to={`/field/jobs/${i.job_id}`} className="wo-card"><div className="row between"><strong>{fmtDate(i.work_date)}</strong><span className="muted small">{Number(i.hours_planned)} h</span></div><div>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : ''}</div>{i.task && <div className="small muted">{i.task}</div>}</Link>)}</section>}
       <section className="stack gap-s"><h2>Jobs</h2>{openJobs.slice(0, 30).map((j) => <Link key={j.id} to={`/field/jobs/${j.id}`} className="wo-card"><strong>J-{j.number} {j.name}</strong><div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')}</div></Link>)}</section>
       {dlg?.clock && <FormModal title="Clock in" saveLabel="Clock in" onClose={() => setDlg(null)} onSave={clockIn} initial={{ job_id: dlg.clock.job_id, cost_code_id: dlg.clock.cost_code_id }}

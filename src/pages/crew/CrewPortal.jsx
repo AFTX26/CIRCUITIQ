@@ -1,5 +1,6 @@
 // The crew lead's home and pay screens. A crew lead sees only their own crew's work orders, invoices and payments;
 // the database returns nothing else to this login.
+import { MyWork } from '../../components/MyWork'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db, q, rpc, useLoad } from '../../lib/db'
@@ -70,6 +71,7 @@ export function CrewHome() {
       {data.blockers.length > 0 && <Link to="/crew/compliance" className="callout bad" style={{ color: 'inherit', display: 'block' }}><strong>You can’t be sent new work or paid until this is fixed:</strong> {data.blockers.join('; ')}. Tap to fix it.</Link>}
       {data.offers.length > 0 && <section className="stack gap-s"><h2>Open work you can take</h2>{data.offers.map((o) => <OfferCard key={o.id} o={o} onDone={() => setTick((t) => t + 1)} />)}</section>}
       {answer.length > 0 && <section className="stack gap-s"><h2>Needs your answer</h2>{answer.map((w) => <WoCard key={w.id} w={w} note={<span className="warn">Answer by {fmtDateTime(w.expires_at)}{w.target_start && ` · start ${fmtDate(w.target_start)}`}</span>} />)}</section>}
+      <MyWork />
       <section className="stack gap-s"><h2>Coming up</h2>
         {!coming.length && <p className="muted">Nothing scheduled. New work orders show up here and you get a notice.</p>}
         {coming.map((w) => <WoCard key={w.id} w={w} note={w.status === 'rework' ? <span className="bad">Rework: {w.rework_reason}</span> : w.status === 'date_proposed' ? `You offered ${fmtDate(w.proposed_start)}. Waiting for the office.` : w.scheduled_start ? <span className={w.scheduled_start <= today ? 'good' : ''}>{w.scheduled_start === today ? 'Starts today' : `Start ${fmtDate(w.scheduled_start)}`}{w.scheduled_end && w.scheduled_end !== w.scheduled_start && `, finish ${fmtDate(w.scheduled_end)}`}</span> : 'Accepted. The office is setting the date.'} />)}
