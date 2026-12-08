@@ -6,6 +6,7 @@ import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormFields, FormModal, Loading, PageHead, Tabs, cell, useForm } from '../components/forms'
 import { Icon, Pill, askConfirm, useToast } from '../components/ui'
 import { MaterialMap } from './Materials'
+import { AssemblyParts, MaterialsCrud } from './MaterialsList'
 import { useSession } from '../lib/session'
 import { Glyph } from './Walkthrough'
 import { CREW_PHASES, PHASES, ROLES } from '../lib/constants'
@@ -99,9 +100,10 @@ function Lists() {
   const [which, setWhich] = useState('adders')
   const { data: codes } = useLoad(() => q(db('cost_codes').select('id, code, name').order('code')), [])
   const codeOpts = (codes || []).map((c) => [c.id, `${c.code} ${c.name}`])
+  const [parts, setParts] = useState(null), [partsTick, setPartsTick] = useState(0)
   return (
     <div className="stack">
-      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['walk', 'Walkthrough and change-order prices'], ['assemblies', 'Assemblies'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions'], ['contracts', 'Contract templates']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
+      <div className="seg" style={{ flexWrap: 'wrap' }}>{[['adders', 'Adders'], ['walk', 'Walkthrough and change-order prices'], ['assemblies', 'Assemblies'], ['materials', 'Materials'], ['checklists', 'Checklists'], ['codes', 'Cost codes'], ['stages', 'Lead stages'], ['scope', 'Inclusions and exclusions'], ['contracts', 'Contract templates']].map(([k, l]) => <button key={k} className={which === k ? 'on' : ''} onClick={() => setWhich(k)}>{l}</button>)}</div>
       {which === 'adders' && <Crud title="Adders" table="adders" order="name" asc noun="adder" empty="The priced extras outside the base rate: fixtures over the standard count, service upgrades, high ceilings, return trips."
         fields={[{ key: 'name', label: 'Adder', required: true }, { key: 'unit', label: 'Unit', default: 'ea' }, { key: 'price', label: 'Price paid to the crew, per unit', type: 'money', required: true }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ key: 'name', label: 'Adder' }, { key: 'unit', label: 'Unit' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
@@ -110,9 +112,11 @@ function Lists() {
           { key: 'price', label: 'Price to the customer, each', type: 'money', required: true }, { key: 'position', label: 'Order in the list', type: 'number', default: 100 }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ label: '', render: (r) => <Glyph symbol={r.symbol} size={24} /> }, { key: 'name', label: 'Item' }, { key: 'category', label: 'Group' }, { label: 'Price', num: true, render: cell.money('price') }, { label: 'In use', render: cell.yes('active') }]} />}
       {which === 'walk' && <MaterialMap />}
-      {which === 'assemblies' && <Crud title="Assemblies" table="assemblies" order="name" asc noun="assembly" empty="An assembly is one installed thing priced as a unit: its material cost and the labor hours to install it. Estimates are built from these."
+      {which === 'materials' && <MaterialsCrud />}
+      {parts && <AssemblyParts assembly={parts} onClose={() => { setParts(null); setPartsTick((t) => t + 1) }} />}
+      {which === 'assemblies' && <Crud reloadKey={partsTick} rowActions={(r) => <button className="btn small ghost" onClick={(e) => { e.stopPropagation(); setParts(r) }}>Parts</button>} title="Assemblies" table="assemblies" order="name" asc noun="assembly" empty="An assembly is one installed thing priced as a unit: its material cost and the labor hours to install it. Estimates are built from these."
         fields={[{ key: 'name', label: 'Assembly', required: true, span2: true }, { key: 'category', label: 'Category' }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'unit', label: 'Unit', default: 'ea' },
-          { key: 'material_cost', label: 'Material cost each', type: 'money' }, { key: 'labor_hours', label: 'Labor hours each', type: 'number' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: codeOpts }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+          { key: 'material_cost', label: 'Material cost each', type: 'money', hint: 'worked out from its parts once it has any' }, { key: 'labor_hours', label: 'Labor hours each', type: 'number' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: codeOpts }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ key: 'name', label: 'Assembly' }, { key: 'category', label: 'Category' }, { label: 'Phase', render: (r) => PHASES[r.phase] }, { label: 'Material', num: true, render: cell.money('material_cost') }, { label: 'Hours', num: true, render: (r) => Number(r.labor_hours) }, { label: 'In use', render: cell.yes('active') }]} />}
       {which === 'checklists' && <Checklists />}
       {which === 'codes' && <Crud title="Cost codes" table="cost_codes" order="code" asc noun="cost code"

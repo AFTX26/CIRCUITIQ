@@ -1,6 +1,7 @@
 // One estimate: square feet under roof, lines priced from assemblies, the bid recap, scope, and the proposal link.
 // The totals shown while typing come from lib/estimate.js; the stored total is recalculated by the database on save.
 import { SendLink } from '../components/SendLink'
+import { EstimateMaterials } from './MaterialsList'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
@@ -19,7 +20,7 @@ const num = (v) => { const n = parseNum(v); return Number.isFinite(n) ? n : 0 }
 
 export function EstimateEditor() {
   const { id } = useParams(); const s = useSession(); const toast = useToast(); const nav = useNavigate()
-  const [fromTk, setFromTk] = useState(false)
+  const [fromTk, setFromTk] = useState(false), [mats, setMats] = useState(false)
   const [est, setEst] = useState(null); const [lines, setLines] = useState([]); const [gone, setGone] = useState([]); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false)
   const [pick, setPick] = useState(''); const [pickQty, setPickQty] = useState('1'); const [jobAsk, setJobAsk] = useState(false)
   const { data, loading, error, reload } = useLoad(async () => {
@@ -52,6 +53,9 @@ export function EstimateEditor() {
     }
     setFromTk(false); toast(`${picks.length} quantit${picks.length === 1 ? 'y' : 'ies'} brought in from the takeoff. Save the estimate to keep ${picks.length === 1 ? 'it' : 'them'}.`)
   }
+  // bring each assembly line up to today's assembly cost and hours (a draft only; nothing is saved until Save)
+  const reprice = () => { let k = 0; setLines((x) => x.map((l) => { const a = data.assemblies.find((y) => y.id === l.assembly_id); if (!a || (num(l.material_cost) === num(a.material_cost) && num(l.labor_hours) === num(a.labor_hours))) return l; k += 1; return { ...l, material_cost: a.material_cost, labor_hours: a.labor_hours } }))
+    if (k) setDirty(true); toast(k ? `${k} line${k === 1 ? '' : 's'} brought up to today’s assembly prices. Save to keep them.` : 'Every assembly line is already at today’s prices.') }
   const removeLine = (i) => { const l = lines[i]; if (l.id) setGone((g) => [...g, l.id]); setLines((x) => x.filter((_, j) => j !== i)); setDirty(true) }
   const save = async () => {
     for (const k of NUMS) if (!Number.isFinite(parseNum(est[k] === '' ? 0 : est[k]))) { toast('Check the numbers: one of them isn’t a number.', 'bad'); return false }
@@ -120,14 +124,17 @@ export function EstimateEditor() {
         </div>
       </div>
 
+      {mats && <EstimateMaterials estimate={est} onClose={() => setMats(false)} />}
       {fromTk && <FromTakeoff owner={tkOwner} lines={lines} assemblies={data.assemblies} onClose={() => setFromTk(false)} onUse={useTakeoff} />}
       <div className="card">
         <div className="card-head"><h2>Takeoff and pricing</h2>
+          {lines.some((l) => l.assembly_id) && s.is('owner', 'estimator', 'pm', 'accounting') && <button className="btn small" onClick={() => setMats(true)}>Materials list</button>}
           {canEdit && <div className="row">
             <select className="input" style={{ width: 260 }} value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Assembly"><option value="">Add from assemblies…</option>{data.assemblies.map((a) => <option key={a.id} value={a.id}>{a.category ? `${a.category}: ` : ''}{a.name}</option>)}</select>
             <input className="input num" style={{ width: 80 }} inputMode="decimal" value={pickQty} onChange={(e) => setPickQty(e.target.value)} aria-label="Quantity" />
             <button className="btn" disabled={!pick} onClick={addAssembly}>Add</button>
             <button className="btn ghost" onClick={() => addLine({})}>{Icon.plus}Blank line</button>
+            {lines.some((l) => l.assembly_id) && <button className="btn ghost" onClick={reprice}>Refresh prices</button>}
             {tkOwner && <button className="btn ghost" onClick={() => setFromTk(true)}>From the takeoff</button>}
           </div>}
         </div>

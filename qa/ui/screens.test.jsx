@@ -917,6 +917,29 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       await admin(`delete from service_calls where problem = 'Porch light is dead'; delete from invoices where job_id in (select id from jobs where is_service and name like '%Porch light is dead%'); delete from jobs where is_service and name like '%Porch light is dead%'; delete from customers where name = 'Screen Test Homeowner'; delete from price_items where id = '${pi.id}'; delete from notifications where title like 'Service call SC-%'`).catch(() => {})
     }
   }, 90000)
+  it('materials and assemblies: parts cost an assembly, an estimate lists what it takes, and that becomes a purchase order', async () => {
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'"); const co = o.company_id
+    const [m] = await admin(`insert into materials (company_id, name, unit, cost, sku) values ('${co}', 'Screen test box', 'ea', 0.75, 'STB-1') returning id`)
+    const [a] = await admin(`insert into assemblies (company_id, name, phase, material_cost, labor_hours) values ('${co}', 'Screen test assembly', 'rough', 5, 0.5) returning id`)
+    const [e] = await admin(`insert into estimates (company_id, name) values ('${co}', 'Screen test materials estimate') returning id`)
+    await admin(`insert into estimate_lines (company_id, estimate_id, assembly_id, description, phase, qty, material_cost, labor_hours) values ('${co}', '${e.id}', '${a.id}', 'Screen test assembly', 'rough', 12, 5, 0.5)`)
+    try {
+      let v = await open('owner', '/settings?tab=lists'); await v.check(['Adders']); await v.tab('Materials', ['Screen test box', 'STB-1', '$0.75', 'Price as of'])
+      await v.tab('Assemblies', ['Screen test assembly', 'Parts'])
+      const row = [...v.container.querySelectorAll('.tbl tbody tr')].find((r) => /Screen test assembly/.test(r.textContent)); click(row, 'Parts')
+      const d = await waitFor(() => { const x = document.querySelector('[role=dialog]'); if (!x) throw new Error('no dialog'); return x }); await waitFor(() => expect(d.textContent).toContain('No parts yet'))
+      fireEvent.change(d.querySelector('select[aria-label="Material to add"]'), { target: { value: m.id } }); click(d, 'Add'); await waitFor(() => expect(d.textContent).toContain('Material cost of one'), { timeout: 8000 }); expect(d.textContent).toContain('$0.75')
+      fireEvent.blur(Object.assign(d.querySelector('[aria-label="Quantity of Screen test box"]'), { value: '2' })); await waitFor(() => expect(d.textContent).toContain('$1.50'), { timeout: 8000 }); v.done(); cleanup()
+      const [cost] = await admin(`select material_cost::float as c from assemblies where id = '${a.id}'`); expect(cost.c).toBe(1.5)
+      // the estimate: refresh its price, then list what it takes
+      v = await open('owner', `/estimates/${e.id}`); await v.check(['Takeoff and pricing', 'Materials list', 'Refresh prices'])
+      click(v.container, 'Refresh prices'); await waitFor(() => expect(v.container.querySelector('[aria-label="Material cost each"]').value).toBe('1.5'))
+      click(v.container, 'Materials list'); const md = await waitFor(() => { const x = document.querySelector('[role=dialog]'); if (!x || !/Screen test box/.test(x.textContent)) throw new Error('no list'); return x })
+      expect(md.textContent).toContain('24'); expect(md.textContent).toContain('$18.00'); expect(md.textContent).toContain('STB-1')
+      click(md, 'Write a purchase order'); await shows(v, 'New purchase order')
+      const pd = document.querySelector('[role=dialog]'); expect(pd.querySelector('[aria-label="Line 1 description"]').value).toBe('Screen test box (STB-1)'); expect(pd.querySelector('[aria-label="Line 1 quantity"]').value).toBe('24'); expect(pd.querySelector('[aria-label="Line 1 price each"]').value).toBe('0.75'); v.done()
+    } finally { sessionStorage.removeItem('ciq-po-seed'); await admin(`delete from estimates where id = '${e.id}'; delete from assemblies where id = '${a.id}'; delete from materials where id = '${m.id}'`).catch(() => {}) }
+  }, 60000)
   it('year end: the 1099 worksheet, the trial balance, and one workbook for the accountant', async () => {
     const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
     try {

@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
 import { useSession } from '../lib/session'
 import { Crud, Loading, PageHead, cell } from '../components/forms'
-import { BackLink, Empty, Field, Icon, Modal, askConfirm, useToast } from '../components/ui'
+import { BackLink, Empty, Field, Icon, Modal, askConfirm, askText, useToast } from '../components/ui'
 import { fmtDate, money2, todayISO } from '../lib/format'
 
 export const SC_STATUS = { new: ['To schedule', 'warn'], scheduled: ['Scheduled', 'info'], in_progress: ['In progress', 'info'], done: ['Done, to bill', 'warn'], invoiced: ['Closed', 'good'], canceled: ['Canceled', 'muted'] }
@@ -56,13 +56,19 @@ export function Service() {
 }
 
 function PriceBook({ can }) {
-  return (
-    <Crud title="Price book" table="price_items" order="name" asc noun="item" canWrite={can} empty="The flat-rate list: what you charge for a service call, a replaced receptacle, a fan install. Techs pick from it in the field, so prices stay the same whoever goes."
+  const toast = useToast(); const [tick, setTick] = useState(0)
+  const { data: asm } = useLoad(() => q(db('assemblies').select('id, name, category').eq('active', true).order('name')).catch(() => []), [])
+  const aOpts = (asm || []).map((a) => [a.id, a.category ? `${a.category}: ${a.name}` : a.name])
+  const recost = async () => { const v = await askText({ title: 'Update costs from assemblies', label: 'What an hour of labor costs you, with burden', confirmLabel: 'Update costs', placeholder: '45' }); if (v == null) return; let n0 = 0
+    if (await act(toast, async () => { n0 = await rpc('price_book_recost', { p_labor_cost: Number(v) }) })) { toast(n0 ? `${n0} item${n0 === 1 ? '' : 's'} re-costed` : 'Every tied item was already up to date'); setTick((t) => t + 1) } }
+  return (<>
+    {can && aOpts.length > 0 && <div className="row"><button className="btn small" onClick={recost}>Update costs from assemblies</button><span className="small muted">Sets the cost of each item tied to an assembly: the assembly’s material plus its hours at your labor cost. Prices are yours to set.</span></div>}
+    <Crud reloadKey={tick} title="Price book" table="price_items" order="name" asc noun="item" canWrite={can} empty="The flat-rate list: what you charge for a service call, a replaced receptacle, a fan install. Techs pick from it in the field, so prices stay the same whoever goes."
       fields={[{ key: 'name', label: 'Task or item', required: true, span2: true, placeholder: 'Replace GFCI receptacle' }, { key: 'category', label: 'Category', placeholder: 'Devices' }, { key: 'unit', label: 'Unit', default: 'ea' },
-        { key: 'price', label: 'Price to the customer', type: 'money', required: true }, { key: 'cost', label: 'What it costs you', type: 'money', hint: 'material plus labor, for the margin' }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        { key: 'price', label: 'Price to the customer', type: 'money', required: true }, { key: 'cost', label: 'What it costs you', type: 'money', hint: 'material plus labor, for the margin' }, { key: 'assembly_id', label: 'Costed from assembly', type: 'select', options: aOpts, none: 'None: I type the cost' }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
       columns={[{ key: 'name', label: 'Task or item' }, { key: 'category', label: 'Category' }, { key: 'unit', label: 'Unit' }, { label: 'Price', num: true, render: (r) => money2(r.price) }, { label: 'Cost', num: true, render: (r) => (n(r.cost) ? money2(r.cost) : '') },
         { label: 'Margin', num: true, render: (r) => (n(r.price) && n(r.cost) ? `${Math.round((1 - n(r.cost) / n(r.price)) * 100)}%` : '') }, { label: 'In use', render: cell.yes('active') }]} />
-  )
+  </>)
 }
 
 function CallForm({ call, data, onClose, onDone }) {
