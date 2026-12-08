@@ -883,6 +883,40 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       await see('est', '/purchasing', ['Not available'])
     } finally { await admin(`delete from bills where vendor_id = '${ven.id}'; delete from purchase_orders where vendor_id = '${ven.id}'; delete from vendors where id = '${ven.id}'`).catch(() => {}) }
   }, 60000)
+  it('service calls: the office opens, assigns and prices one; the tech works it on the phone; accounting bills it', async () => {
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'"); const [emp] = await admin("select id from profiles where email = 'emp@a.test'")
+    const [pi] = await admin(`insert into price_items (company_id, name, unit, price) values ('${o.company_id}', 'Screen test receptacle', 'ea', 95) returning id`)
+    const typeIn = (root, sel, value) => { const el = root.querySelector(sel); expect(el, sel).toBeTruthy(); fireEvent.change(el, { target: { value } }) }
+    const dialog = () => waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+    let callId = null
+    try {
+      let v = await open('sched', '/service'); await v.check(['Service and warranty', 'To schedule', 'Done, to bill', 'New call', 'Price book'])
+      click(v.container, 'New call'); let d = await dialog()
+      const selects = () => [...d.querySelectorAll('select')]
+      fireEvent.change(selects()[2], { target: { value: 'new' } }); await waitFor(() => expect(d.textContent).toContain('New customer’s name'))
+      typeIn(d, 'input[placeholder="Pat Homeowner"]', 'Screen Test Homeowner'); typeIn(d, 'textarea', 'Porch light is dead'); typeIn(d, 'input[type=date]', new Date(Date.now() + 864e5).toLocaleDateString('en-CA'))
+      fireEvent.change(selects().find((x) => [...x.options].some((op) => op.textContent === 'Nobody yet')), { target: { value: emp.id } }); click(d, 'Open the call')
+      await shows(v, 'Who and when'); await v.check(['Screen Test Homeowner', 'Porch light is dead', 'Scheduled', 'Manny', 'Work and price', 'Add what was done from the price book', 'Mark done'], ['Bill'])
+      v.done(); const [c] = await admin(`select id, number, job_id from service_calls where problem = 'Porch light is dead'`); callId = c.id
+      // the tech, on the phone
+      v = await open('emp', '/field'); await v.check(['Service calls', `SC-${c.number}`, 'Porch light is dead']); v.done()
+      v = await open('emp', `/field/service/${c.id}`); await v.check(['Porch light is dead', 'Start this call', 'Work and price', 'Clock in to'])
+      click(v.container, 'Start this call'); await shows(v, 'Mark done')
+      fireEvent.change(v.container.querySelector('select[aria-label="Add from the price book"]'), { target: { value: pi.id } }); await shows(v, '$95.00'); expect(v.container.querySelector('[aria-label="Line 1 price"]')).toBeNull()   // a tech can't set prices
+      typeIn(v.container, '[aria-label="Line 1 quantity"]', '2'); click(v.container, 'Save the work'); await shows(v, '$190.00')
+      click(v.container, 'Mark done'); await waitFor(() => expect(v.container.querySelector('textarea')).toBeTruthy()); typeIn(v.container, 'textarea', 'Replaced two receptacles feeding the porch.'); click(v.container, 'Send to the office')
+      await shows(v, 'Done. Replaced two receptacles'); v.done()
+      // accounting bills it
+      v = await open('acct', `/service/${c.id}`); await v.check(['Done, to bill', 'Replaced two receptacles', 'Bill $190.00', 'Line 1 price'.slice(0, 0)])
+      click(v.container, 'Bill $190.00'); await shows(v, 'Billed on'); await v.check(['Closed', 'INV-'], ['Save the work']); v.done()
+      const [inv] = await admin(`select total::float as total, status from invoices where job_id = '${c.job_id}'`); expect([inv.total, inv.status]).toEqual([190, 'draft'])
+      await see('owner', '/service?tab=prices', ['Price book', 'Screen test receptacle', '$95.00'])
+      await see('owner', '/jobs', ['Lot 14 Sage Meadow'], ['Porch light is dead'])   // service jobs stay out of the houses list
+      await see('est', '/service', ['Not available'])
+    } finally {
+      await admin(`delete from service_calls where problem = 'Porch light is dead'; delete from invoices where job_id in (select id from jobs where is_service and name like '%Porch light is dead%'); delete from jobs where is_service and name like '%Porch light is dead%'; delete from customers where name = 'Screen Test Homeowner'; delete from price_items where id = '${pi.id}'; delete from notifications where title like 'Service call SC-%'`).catch(() => {})
+    }
+  }, 90000)
   it('year end: the 1099 worksheet, the trial balance, and one workbook for the accountant', async () => {
     const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
     try {

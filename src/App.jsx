@@ -12,6 +12,7 @@ import { MasterSchedule } from './pages/MasterSchedule'
 import { ChangeOrdersAll, InspectionsAll } from './pages/Overviews'
 import { Renewals } from './pages/Renewals'
 import { Purchasing, PurchaseOrder } from './pages/Purchasing'
+import { Service, ServiceCall } from './pages/Service'
 import { BrandHead, Icon } from './components/ui'
 import { AuthPage, Welcome, ResetPassword } from './pages/Auth'
 
@@ -44,6 +45,7 @@ const CrewCompliance = P(() => import('./pages/crew/CrewCompliance'), 'CrewCompl
 const FieldHome = P(() => import('./pages/field/Field'), 'FieldHome')
 const FieldTime = P(() => import('./pages/field/Field'), 'FieldTime')
 const FieldJob = P(() => import('./pages/field/Field'), 'FieldJob')
+const FieldService = P(() => import('./pages/field/Field'), 'FieldService')
 const WalkPage = P(() => import('./pages/WalkPage'), 'WalkPage')
 const Takeoff = P(() => import('./pages/Takeoff'), 'Takeoff')
 
@@ -103,6 +105,8 @@ function OfficeApp() {
           <Route path="/ask" element={<Intelligence />} />
           <Route path="/change-orders" element={<Only roles={['owner', 'estimator', 'pm', 'accounting']}><ChangeOrdersAll /></Only>} />
           <Route path="/inspections" element={<InspectionsAll />} />
+          <Route path="/service" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Service /></Only>} />
+          <Route path="/service/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={ServiceCall} /></Only>} />
           <Route path="/purchasing" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Purchasing /></Only>} />
           <Route path="/purchasing/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={PurchaseOrder} /></Only>} />
           <Route path="/renewals" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Renewals /></Only>} />
@@ -151,6 +155,7 @@ function FieldApp() {
           <Route path="/field" element={<FieldHome />} />
           <Route path="/field/time" element={<FieldTime />} />
           <Route path="/field/jobs/:id" element={<ById C={FieldJob} />} />
+          <Route path="/field/service/:id" element={<ById C={FieldService} />} />
           <Route path="/field/jobs/:id/walk" element={<ById C={WalkPage} />} />
           <Route path="/field/takeoff/:id" element={<ById C={Takeoff} />} />
           <Route path="*" element={<Navigate to="/field" replace />} />

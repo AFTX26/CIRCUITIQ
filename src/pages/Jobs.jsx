@@ -32,7 +32,7 @@ export function Jobs() {
     return { jobs, customers, people, costs, pos, wos, crews }
   }, [])
   if (loading || error) return <Loading error={error} />
-  const rows = data.jobs.filter((j) => (show === 'all' ? true : show === 'open' ? !['closed', 'canceled'].includes(j.status) : j.status === show)
+  const rows = data.jobs.filter((j) => !j.is_service).filter((j) => (show === 'all' ? true : show === 'open' ? !['closed', 'canceled'].includes(j.status) : j.status === show)
     && (!cust || j.customer_id === cust) && (!sub || j.subdivision === sub) && matches(text, j.name, j.address, j.city, j.lot, j.plan_name, j.customer_name, `J-${j.number}`))
   const groups = Object.values(rows.reduce((o, j) => { (o[j.customer_id || ''] ||= { id: j.customer_id, name: j.customer_name || 'No customer', jobs: [] }).jobs.push(j); return o }, {})).sort((a, b) => (!a.id) - (!b.id) || a.name.localeCompare(b.name))
   const subs = [...new Set(data.jobs.map((j) => j.subdivision).filter(Boolean))].sort()

@@ -79,6 +79,7 @@ export function FieldHome() {
       {!mine.length && <div className="card"><p className="muted" style={{ margin: 0 }}>Nothing scheduled for you today.</p></div>}
       {mine.map((i, n) => <Assign key={i.id} i={i} kicker={n ? 'Also today' : 'Current assignment'} tone={i.done ? 'good' : 'info'} />)}
       {later[0] && <Assign i={later[0]} kicker="Next assignment" tone="muted" />}
+      <MyServiceCalls />
       <MyWork />
       {later.length > 1 && <section className="stack gap-s"><h2>Coming up</h2>{later.slice(1).map((i) => <Link key={i.id} to={`/field/jobs/${i.job_id}`} className="wo-card"><div className="row between"><strong>{fmtDate(i.work_date)}</strong><span className="muted small">{Number(i.hours_planned)} h</span></div><div>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : ''}</div>{i.task && <div className="small muted">{i.task}</div>}</Link>)}</section>}
       <section className="stack gap-s"><h2>Jobs</h2>{openJobs.slice(0, 30).map((j) => <Link key={j.id} to={`/field/jobs/${j.id}`} className="wo-card"><strong>J-{j.number} {j.name}</strong><div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')}</div></Link>)}</section>
@@ -162,6 +163,50 @@ export function FieldJob() {
         fields={[{ key: 'report_date', label: 'Day', type: 'date', required: true, default: todayISO() }, { key: 'work_done', label: 'Work done today', type: 'textarea', required: true, rows: 4 }, { key: 'issues', label: 'Problems or delays', type: 'textarea', rows: 2 }]} />}
       {dlg === 'request' && <FormModal title="Material request" saveLabel="Send to the office" onClose={() => setDlg(null)} onSave={async (v) => { await q(db('material_requests').insert({ job_id: id, ...v })); toast('Request sent'); reload() }}
         fields={[{ key: 'items', label: 'What you need', type: 'textarea', required: true, rows: 4, placeholder: '2 ground rods, 20 ft #4 bare' }, { key: 'needed_by', label: 'Needed by', type: 'date' }]} />}
+    </>
+  )
+}
+
+// Service calls assigned to this person: on the home screen, and one call worked from the phone.
+export function MyServiceCalls() {
+  const { data } = useLoad(() => rpc('service_list').catch(() => []), [])
+  const open = (data || []).filter((c) => ['scheduled', 'in_progress'].includes(c.status))
+  if (!open.length) return null
+  return (
+    <section className="stack gap-s"><h2>Service calls</h2>{open.map((c) => (
+      <Link key={c.id} to={`/field/service/${c.id}`} className="wo-card"><div className="row between"><strong>SC-{c.number} {c.customer || ''}</strong><span className={`delta ${c.status === 'in_progress' ? 'info' : c.urgent ? 'bad' : 'muted'}`}>{c.status === 'in_progress' ? 'In progress' : c.urgent ? 'Urgent' : c.kind === 'warranty' ? 'Warranty' : 'Service'}</span></div>
+        <div className="small muted">{c.scheduled_for ? fmtDate(c.scheduled_for) : 'No day set'}{c.time_window ? ` · ${c.time_window}` : ''}{c.address ? ` · ${[c.address, c.city].filter(Boolean).join(', ')}` : ''}</div><div>{c.problem}</div></Link>))}</section>
+  )
+}
+
+export function FieldService() {
+  const { id } = useParams(); const toast = useToast(); const [tick, setTick] = useState(0), [busy, setBusy] = useState(false), [note, setNote] = useState(null)
+  const { data: c, loading, error } = useLoad(() => rpc('service_get', { p_id: id }), [id, tick])
+  const [Lines, setLines] = useState(null)
+  useEffect(() => { import('../Service').then((m) => setLines(() => m.CallLines)) }, [])
+  if (loading && !c) return <Loading />
+  if (error) return <Loading error={error} />
+  const again = () => { setNote(null); setTick((t) => t + 1) }
+  const run = async (fn, msg) => { setBusy(true); const ok = await act(toast, fn, msg); setBusy(false); if (ok) again() }
+  const where = [c.address, c.city].filter(Boolean).join(', ')
+  return (
+    <>
+      <BackLink to="/field">Today</BackLink>
+      <div><h1>SC-{c.number} {c.customer || ''}</h1><p className="muted" style={{ margin: 0 }}>{c.kind === 'warranty' ? 'Warranty' : 'Service'}{c.urgent ? ' · Urgent' : ''}{c.scheduled_for ? ` · ${fmtDate(c.scheduled_for)}` : ''}{c.time_window ? ` · ${c.time_window}` : ''}</p></div>
+      <div className="card stack gap-s"><div style={{ whiteSpace: 'pre-wrap' }}>{c.problem}</div>
+        {where && <div className="small muted">{where}</div>}{c.contact_name && <div className="small muted">Ask for {c.contact_name}</div>}
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          {where && <a className="btn primary grow" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(where)}`} target="_blank" rel="noreferrer">Get directions</a>}
+          {c.contact_phone && <a className="btn" href={`tel:${c.contact_phone}`}>Call customer</a>}
+        </div>
+        <div className="small muted">Clock in to <Link to={`/field/jobs/${c.job_id}`}>{c.job}</Link> for your time. Photos go there too.</div>
+      </div>
+      {c.status === 'scheduled' && <button className="btn primary big" disabled={busy} onClick={() => run(() => rpc('service_set_status', { p_id: c.id, p_status: 'in_progress' }), 'Started')}>Start this call</button>}
+      {Lines && <Lines key={tick} call={c} tech onDone={again} />}
+      {c.status === 'in_progress' && <button className="btn primary big" disabled={busy} onClick={() => setNote(c.resolution || '')}>Mark done</button>}
+      {c.status === 'done' && <div className="callout good">Done. {c.resolution}</div>}
+      {note != null && <div className="card stack gap-s"><Field label="What did you find and fix?"><textarea className="input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <div className="row" style={{ gap: 8 }}><button className="btn primary grow" disabled={busy || !note.trim()} onClick={() => run(() => rpc('service_set_status', { p_id: c.id, p_status: 'done', p_resolution: note }), 'Done. The office has been told.')}>Send to the office</button><button className="btn" onClick={() => setNote(null)}>Not yet</button></div></div>}
     </>
   )
 }
