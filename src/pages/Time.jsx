@@ -1,6 +1,7 @@
 // In-house hourly employees: who is scheduled where, and the time clock entries the office reviews and approves.
 // Subcontractor crews are never here; they take work through work orders.
 import { useState } from 'react'
+import { Payroll } from './Payroll'
 import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, FormModal, Loading, PageHead, Tabs, cell } from '../components/forms'
 import { Empty, Icon, Pill, askConfirm, useToast } from '../components/ui'
@@ -39,7 +40,8 @@ export function Time() {
   return (
     <div className="stack">
       <PageHead title="Employees" sub="Schedules and time for in-house hourly employees. Their hours post to each job’s cost." />
-      <Tabs tabs={[seesTime && ['time', 'Time clock'], ['schedule', 'Schedule']].filter(Boolean)} value={tab} onChange={setTab} />
+      <Tabs tabs={[seesTime && ['time', 'Time clock'], seesTime && ['payroll', 'Payroll hours'], ['schedule', 'Schedule']].filter(Boolean)} value={tab} onChange={setTab} />
+      {tab === 'payroll' && <Payroll />}
       {tab === 'time' && <>
         <div className="row between">
           <label className="row">From <input type="date" className="input" style={{ width: 160 }} value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>

@@ -81,3 +81,10 @@ export async function reportXlsx(r, { download = true } = {}) {
   ws.headerFooter.oddFooter = '&L&8CircuitIQ&R&8Page &P of &N'
   const bytes = await wb.xlsx.writeBuffer(); if (download) save(bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileName(r, 'xlsx')); return bytes
 }
+
+// The same report as a plain CSV, for importing into a payroll or accounting service: one header row, raw numbers.
+export function reportCsv(r, { download = true } = {}) {
+  const cell = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+  const text = [r.columns.map((c) => cell(c.label)).join(','), ...r.rows.filter((x) => x.kind === 'row').map((x) => x.cells.map((v, i) => cell(r.columns[i].num && v !== '' && v != null ? Number(v).toFixed(2) : v)).join(','))].join('\r\n')
+  if (download) save(`﻿${text}`, 'text/csv;charset=utf-8', fileName(r, 'csv')); return text
+}

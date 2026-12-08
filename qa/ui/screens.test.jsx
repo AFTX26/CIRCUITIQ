@@ -800,6 +800,19 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('sched', '/jobs', ['Work orders: assigned to and dates', 'WO-1'], ['Est. profit', 'Contract'])
     await see('est', '/jobs', ['Every house and project'], ['Est. profit', 'Work orders: assigned to'])
   })
+  it('payroll hours: regular and overtime per employee for a pay period, with exports', async () => {
+    const [e] = await admin("select id, company_id from profiles where email = 'emp@a.test'")
+    await admin(`insert into time_entries (company_id, employee_id, job_id, phase, clock_in, clock_out, hourly_cost, note, approved_at) select '${e.company_id}', '${e.id}', (select id from jobs where company_id = '${e.company_id}' limit 1), 'rough', d + time '07:00', d + time '16:00', 30, 'payroll-test', case when n < 5 then now() end from (select (date_trunc('week', now()) - interval '7 days')::date + n as d, n from generate_series(0, 4) n) x`)
+    const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
+    try {
+      const v = await open('owner', '/time'); await shows(v, 'Payroll hours'); click(v.container, 'Payroll hours'); await v.check(['Regular hours', 'Overtime hours', 'Labor at cost rate', 'Export CSV', 'Last two weeks', 'CircuitIQ doesn’t run payroll'])
+      const row = [...v.container.querySelectorAll('.pay-tbl tbody tr')].find((r) => /Manny/.test(r.textContent)); const cells = [...row.querySelectorAll('td')].map((t) => t.textContent)
+      const total = Number(cells[3]); expect(cells[1]).toBe('40.00'); expect(total).toBeGreaterThanOrEqual(45); expect(Number(cells[2])).toBeCloseTo(total - 40, 2); expect(cells[5]).toBe('5 to approve'); expect(v.container.textContent).toContain('not approved yet')   // five 9-hour days last week (plus any fixture time that week): the first 40 are regular, the rest overtime
+      click(v.container, 'Export CSV'); await waitFor(() => expect(made.length).toBe(1), { timeout: 10000 }); const text = await made[0].text(); expect(text).toContain('Employee,Email,Period start,Period end,Regular hours,Overtime hours,Total hours'); expect(text).toMatch(/Manny.*,40\.00,\d+\.00,\d+\.00/)
+      click(v.container, 'Export PDF'); await waitFor(() => expect(made.length).toBe(2), { timeout: 15000 }); expect(made[1].type).toBe('application/pdf'); v.done()
+    } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0; await admin(`delete from time_entries where employee_id = '${e.id}' and note = 'payroll-test'`) }
+    const sc = await open('sched', '/time'); await shows(sc, 'Schedule'); expect(sc.container.textContent).not.toContain('Payroll hours'); sc.done()
+  }, 60000)
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up
