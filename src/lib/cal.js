@@ -17,9 +17,10 @@ export function lanes(bars) {
   return { of: out, count: Math.max(1, ends.length) }
 }
 
-// What is wrong with a schedule: a crew or an employee with two things on the same days, and a phase that starts
-// before the phase it follows is finished on the same job.
-export function conflicts(bars) {
+// What is wrong with a schedule: a crew or an employee with two things on the same days, and work that starts
+// before the work it follows is finished. links: [{before_id, after_id, lag_days}] between work orders; without a link,
+// trim-out on a job is still taken to follow that job's rough-in.
+export function conflicts(bars, links = []) {
   const out = []; const live = bars.filter((b) => b.counts)
   const byRow = {}; for (const b of live) (byRow[b.row] ||= []).push(b)
   for (const list of Object.values(byRow)) {
@@ -29,8 +30,10 @@ export function conflicts(bars) {
       out.push({ type: 'double', row: list[i].row, who: list[i].rowName, a: list[i], b: list[j], from: list[j].start, to: list[i].end < list[j].end ? list[i].end : list[j].end })
     }
   }
+  const wo = Object.fromEntries(bars.filter((b) => b.kind === 'work_order').map((b) => [b.id, b])); const linked = new Set()
+  for (const l of links) { const a = wo[l.before_id], b = wo[l.after_id]; linked.add(`${l.before_id}|${l.after_id}`); if (a && b && b.counts && b.start <= addDays(a.end, Number(l.lag_days) || 0)) out.push({ type: 'order', a, b, from: b.start, to: a.end, lag: Number(l.lag_days) || 0, linked: true }) }
   const byJob = {}; for (const b of live) if (b.kind === 'work_order' && b.job_id) (byJob[b.job_id] ||= []).push(b)
   for (const list of Object.values(byJob)) { const rough = list.filter((b) => b.phase === 'rough'), trim = list.filter((b) => b.phase === 'trim')
-    for (const t of trim) for (const r of rough) if (t.start <= r.end) out.push({ type: 'order', a: r, b: t, from: t.start, to: r.end }) }
+    for (const t of trim) for (const r of rough) if (t.start <= r.end && !linked.has(`${r.id}|${t.id}`)) out.push({ type: 'order', a: r, b: t, from: t.start, to: r.end, lag: 0 }) }
   return out
 }

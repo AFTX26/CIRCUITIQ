@@ -62,5 +62,11 @@ console.log('ok - bank statements parse: OFX, and CSV in four layouts')
     B('r', 'c3', '2026-12-14', '2026-12-16', { phase: 'rough', job_id: 'j1' }), B('t', 'c4', '2026-12-16', '2026-12-17', { phase: 'trim', job_id: 'j1' }), B('t2', 'c5', '2026-12-17', '2026-12-18', { phase: 'trim', job_id: 'j1' }),
     B('s1', 'e1', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 4 }), B('s2', 'e1', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 4 }), B('s3', 'e2', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 8 }), B('s4', 'e2', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 8 })])
   eq(c.map((x) => [x.type, x.a.key, x.b.key, x.from, x.to]), [['double', 'a', 'b', '2026-12-09', '2026-12-09'], ['double', 's3', 's4', '2026-12-08', '2026-12-08'], ['order', 'r', 't', '2026-12-16', '2026-12-16']], 'a crew on two jobs the same day, a person over a full day, and trim before rough is done; finished work and two half days are fine')
+  const W = (id, start, end, x = {}) => B(`w${id}`, `c${id}`, start, end, { id, job: `job ${id}`, ...x })
+  const k = conflicts([W(1, '2026-12-07', '2026-12-09'), W(2, '2026-12-09', '2026-12-10'), W(3, '2026-12-11', '2026-12-12'), W(4, '2026-12-01', '2026-12-02', { counts: false }), W(5, '2026-12-02', '2026-12-03'),
+    W(6, '2026-12-14', '2026-12-16', { phase: 'rough', job_id: 'j1' }), W(7, '2026-12-16', '2026-12-17', { phase: 'trim', job_id: 'j1' })],
+    [{ before_id: 1, after_id: 2, lag_days: 0 }, { before_id: 1, after_id: 3, lag_days: 0 }, { before_id: 2, after_id: 3, lag_days: 1 }, { before_id: 4, after_id: 5, lag_days: 0 }, { before_id: 6, after_id: 7, lag_days: 0 }, { before_id: 99, after_id: 1, lag_days: 0 }])
+  eq(k.map((x) => [x.type, x.a.id, x.b.id, x.lag, !!x.linked]), [['order', 1, 2, 0, true], ['order', 2, 3, 1, true], ['order', 4, 5, 0, true], ['order', 6, 7, 0, true]],
+    'linked work that starts before the work ahead of it ends, or inside the gap, is flagged once; finished work ahead still counts; a link to work not on the calendar is ignored')
   console.log('ok - schedule: lanes, conflicts and calendar days')
 }

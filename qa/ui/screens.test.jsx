@@ -624,6 +624,23 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.click(bar); await waitFor(() => expect(cal.querySelector('.sb-detail')).toBeTruthy()); const det = cal.querySelector('.sb-detail')
     expect(det.textContent).toMatch(/Work order #\d+/); expect(det.textContent).toContain('Assigned crew'); expect(det.textContent).toContain('2 days'); expect(det.textContent).toContain('Open the work order')
     click(det, 'A day later'); await waitFor(async () => expect((await one("select (scheduled_start - (now() at time zone 'America/Chicago')::date) as d, scheduled_end - scheduled_start as n from work_orders where id = $1", [ID.wo]))).toEqual({ d: 1, n: 1 }))
+    // work that follows other work: link a second work order after this one, move this one, and the second is offered along
+    const o = await one("select id, number, status, scheduled_start::text as s, scheduled_end::text as e from work_orders where company_id = (select company_id from work_orders where id = $1) and id <> $1 and status not in ('draft','declined','expired','void') order by number limit 1", [ID.wo])
+    const me = await one('select number from work_orders where id = $1', [ID.wo])
+    await admin("update work_orders set status = 'scheduled', scheduled_start = (now() at time zone 'America/Chicago')::date, scheduled_end = (now() at time zone 'America/Chicago')::date where id = $1", [o.id])
+    await admin("update work_orders set scheduled_start = (now() at time zone 'America/Chicago')::date, scheduled_end = (now() at time zone 'America/Chicago')::date + 1 where id = $1", [ID.wo])
+    click(cal, 'Month'); click(cal, 'Week'); const barOf = (n) => waitFor(() => { const b = [...cal.querySelectorAll('.sb-bar')].find((x) => x.getAttribute('title').startsWith(`WO-${n} `)); if (!b) throw new Error(`no bar for WO-${n}`); return b })
+    fireEvent.click(await barOf(o.number)); await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain(`Work order #${o.number}`))
+    const fsel = cal.querySelector('select[aria-label="This work order follows"]'); fireEvent.change(fsel, { target: { value: ID.wo } })
+    await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain(`Follows WO-${me.number}`)); await shows(v, `finishes`)   // it starts before the one it follows ends: listed as a conflict
+    expect((await barOf(o.number)).textContent).toContain('↳')
+    fireEvent.click(await barOf(me.number)); await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain(`Then WO-${o.number}`))
+    click(cal.querySelector('.sb-detail'), 'A day later')
+    let fd = await waitFor(() => { const x = [...document.querySelectorAll('[role=dialog]')].pop(); if (!x || !/Move what follows|scheduling conflict/.test(x.textContent)) throw new Error('no dialog'); return x })
+    if (/scheduling conflict/.test(fd.textContent)) { click(fd, 'Move it anyway'); fd = await waitFor(() => { const x = [...document.querySelectorAll('[role=dialog]')].pop(); if (!x || !/Move what follows/.test(x.textContent)) throw new Error('no follow dialog'); return x }) }
+    expect(fd.textContent).toContain(`WO-${o.number}`); click(fd, 'Move it')
+    await waitFor(async () => expect((await one("select (scheduled_start - (now() at time zone 'America/Chicago')::date) as d from work_orders where id = $1", [o.id])).d).toBe(3))
+    await admin('delete from wo_links'); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [o.id, o.status, o.s, o.e])
     // recurring days for an employee: every weekday for two weeks, then the rest of the run removed
     click(cal, 'Schedule an employee'); let sd = await dialog(); const sels = sd.querySelectorAll('select')
     fireEvent.change(sels[0], { target: { value: [...sels[0].options].find((o) => o.textContent.startsWith('Manny')).value } }); fireEvent.change(sels[1], { target: { value: ID.job } })

@@ -19,14 +19,15 @@ export function CrewTimeline({ from, days, canEdit }) {
   const drag = useRef(null)
   const box = useRef(null)
   const { data, loading, error } = useLoad(async () => {
-    const [wos, crews, items, people, jobs] = await Promise.all([
+    const [wos, crews, items, people, jobs, links] = await Promise.all([
       q(db('work_orders').select('id, number, phase, status, crew_id, job_id, job_name, address, city, scheduled_start, scheduled_end, proposed_start, target_start, target_end').not('status', 'in', '(draft,declined,expired,void)')),
       q(db('crews').select('id, name, status, specialty, headcount').neq('status', 'inactive').order('name')),
       q(db('schedule_items').select('id, employee_id, job_id, work_date, task, hours_planned, done, series_id').gte('work_date', from).lte('work_date', to)),
       q(db('profiles').select('id, full_name, email, role').eq('active', true)),
       q(db('job_directory').select('id, number, name, city, status').order('number', { ascending: false })),
+      q(db('wo_links').select('before_id, after_id, lag_days')),
     ])
-    return { wos, crews, items, people, jobs }
+    return { wos, crews, items, people, jobs, links }
   }, [from, days, tick])
   // on a narrow screen only a few days fit: start the view at today instead of at the week's Sunday
   useEffect(() => { const el = box.current, t = el?.querySelector('.sb-head .sb-day.today'), lab = el?.querySelector('.sb-lab'); if (el && t && lab && el.scrollWidth - el.clientWidth > 60) el.scrollLeft = Math.max(0, t.offsetLeft - lab.offsetWidth) }, [data, from, days])
@@ -47,7 +48,7 @@ export function CrewTimeline({ from, days, canEdit }) {
         firm: !!w.scheduled_start, counts: LIVE.includes(w.status), movable: canEdit && ['accepted', 'scheduled'].includes(w.status), reassign: canEdit && ['sent', 'date_proposed', 'accepted', 'scheduled'].includes(w.status) } }).filter(Boolean),
     ...data.items.map((i) => ({ key: `s${i.id}`, kind: 'schedule', id: i.id, row: i.employee_id, rowName: rowName[i.employee_id], start: i.work_date, end: i.work_date, title: i.task || 'Scheduled work', place: job[i.job_id]?.city || '', job_id: i.job_id, job: job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : '', hours: i.hours_planned, status: i.done ? 'done' : 'scheduled', firm: true, counts: !i.done, series: i.series_id, movable: canEdit && !i.done })),
   ]
-  const bad = conflicts(all), badKeys = new Set(bad.flatMap((c) => [c.a.key, c.b.key]))
+  const bad = conflicts(all, data.links), badKeys = new Set(bad.flatMap((c) => [c.a.key, c.b.key]))
   const inView = all.filter((b) => b.start <= to && b.end >= from)
   const rows = [...crewRows, ...empRows].filter((r) => !only || (only === 'in-house' ? r.kind === 'employee' : only.startsWith('k:') ? r.specialty === only.slice(2) : r.id === only))
   const dayList = Array.from({ length: days }, (_, i) => addDays(from, i))
@@ -58,14 +59,27 @@ export function CrewTimeline({ from, days, canEdit }) {
 
   const day = (d) => fmt(d, { month: 'short', day: 'numeric' })
   const say = (c) => (c.type === 'double' ? `${c.who} is double-booked ${day(c.from)}${c.to !== c.from ? ` to ${day(c.to)}` : ''}: ${label(c.a)} and ${label(c.b)}`
-    : `${c.b.job}: trim-out (WO-${c.b.number}) starts ${day(c.b.start)}, before rough-in (WO-${c.a.number}) finishes ${day(c.a.end)}`)
+    : `${label(c.b)} (${c.b.job}) starts ${day(c.b.start)}, ${c.lag ? `less than ${c.lag} day${c.lag === 1 ? '' : 's'} after` : 'before'} ${label(c.a)}${c.a.job !== c.b.job ? ` (${c.a.job})` : ''} finishes ${day(c.a.end)}`)
   // A move that would double-book someone, or put a phase ahead of the one it follows, is a warning: say so and ask.
   const clear = async (b, start, rowId) => {
     const nb = { ...b, start, end: addDays(start, daysBetween(b.start, b.end)), row: rowId || b.row, rowName: rowName[rowId || b.row] }
     const had = new Set(bad.filter((c) => c.a.key === b.key || c.b.key === b.key).map((c) => `${c.type}|${c.a.key}|${c.b.key}`))
-    const fresh = conflicts(all.map((x) => (x.key === b.key ? nb : x))).filter((c) => (c.a.key === b.key || c.b.key === b.key) && !had.has(`${c.type}|${c.a.key}|${c.b.key}`))
+    const fresh = conflicts(all.map((x) => (x.key === b.key ? nb : x)), data.links).filter((c) => (c.a.key === b.key || c.b.key === b.key) && !had.has(`${c.type}|${c.a.key}|${c.b.key}`))
     return !fresh.length || askConfirm({ title: 'This makes a scheduling conflict', message: `${say(fresh[0])}.${fresh.length > 1 ? ` And ${fresh.length - 1} more.` : ''} You can move it anyway.`, confirmLabel: 'Move it anyway' })
   }
+  // What follows a work order that just moved: offer to move it along, keeping each one's length.
+  const follow = async (b) => {
+    if (!data.links.some((l) => l.before_id === b.id)) return
+    try {
+      const r = await rpc('wo_followers_shift', { p_id: b.id, p_apply: false })
+      const stuck = r.stuck.length ? ` ${r.stuck.map((x) => `WO-${x.number}`).join(', ')} ${r.stuck.length === 1 ? 'also starts too early but isn’t' : 'also start too early but aren’t'} accepted yet, so ${r.stuck.length === 1 ? 'its date' : 'their dates'} can’t be set here.` : ''
+      if (!r.moves.length) { if (stuck) toast(stuck.trim(), 'warn'); return }
+      if (await askConfirm({ title: `Move what follows WO-${b.number} too?`, message: `${r.moves.map((m) => `WO-${m.number} (${m.crew}) from ${day(m.from)} to ${day(m.to)}`).join('; ')}. Each keeps its length and its crew is told.${stuck}`, confirmLabel: r.moves.length === 1 ? 'Move it' : `Move all ${r.moves.length}`, cancelLabel: 'Leave them' })) {
+        await rpc('wo_followers_shift', { p_id: b.id, p_apply: true }); toast(`${r.moves.length} work order${r.moves.length === 1 ? '' : 's'} moved along.`)
+      }
+    } catch (e) { toast(e.message, 'bad') }
+  }
+  const link = async (after, before, on) => { setBusy(true); if (await act(toast, () => (on ? rpc('wo_link_set', { p_after: after.id, p_before: before, p_lag: 0 }) : rpc('wo_link_remove', { p_after: after.id, p_before: before })), on ? 'Linked' : 'Link removed')) reload(); setBusy(false) }
   const move = async (b, start, crewId) => {
     if (busy) return
     if (b.kind === 'schedule') {
@@ -80,7 +94,7 @@ export function CrewTimeline({ from, days, canEdit }) {
       else if (await askConfirm({ title: `Give WO-${b.number} to ${rowName[crewId]}?`, message: 'It goes back to a draft at that crew’s rate, and has to be sent to them and accepted before it is on their calendar.', confirmLabel: 'Give it to them' })) { if (await act(toast, () => rpc('wo_reassign', { p_id: b.id, p_crew: crewId }), `WO-${b.number} is now a draft for ${rowName[crewId]}. Send it from the work order.`)) reload() }
     } else if (start !== b.start) {
       if (!b.movable) toast(b.status === 'sent' || b.status === 'date_proposed' ? 'This one isn’t accepted yet, so its date can’t be set here.' : 'This work order’s dates can’t change now.', 'bad')
-      else if (await clear(b, start) && await act(toast, () => rpc('wo_schedule', { p_id: b.id, p_start: start, p_end: addDays(start, daysBetween(b.start, b.end)) }), `WO-${b.number} moved to ${fmt(start, { weekday: 'short', month: 'short', day: 'numeric' })}. The crew is told.`)) reload()
+      else if (await clear(b, start) && await act(toast, () => rpc('wo_schedule', { p_id: b.id, p_start: start, p_end: addDays(start, daysBetween(b.start, b.end)) }), `WO-${b.number} moved to ${fmt(start, { weekday: 'short', month: 'short', day: 'numeric' })}. The crew is told.`)) { await follow(b); reload() }
     }
     setBusy(false)
   }
@@ -115,7 +129,7 @@ export function CrewTimeline({ from, days, canEdit }) {
                 style={{ gridColumn: `${a + 2} / ${z + 3}`, gridRow: L.of.get(b.key) + 1 }} draggable={!!(b.movable || b.reassign)} aria-pressed={sel === b.key}
                 onDragStart={(e) => { const w = e.currentTarget.getBoundingClientRect(); const n = z - a + 1; drag.current = { key: b.key, grab: Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - w.left) / w.width) * n))) + (a - daysBetween(from, b.start)) }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', b.key) } catch { /* some browsers */ } }}
                 onClick={() => setSel(sel === b.key ? null : b.key)} title={`${label(b)} · ${b.job} · ${span(b)}`}>
-                <b>{b.title}</b><span>{[b.place, `${daysBetween(b.start, b.end) + 1}d`].filter(Boolean).join(' · ')}</span></button>) })}
+                <b>{b.kind === 'work_order' && data.links.some((l) => l.after_id === b.id) ? '↳ ' : ''}{b.title}</b><span>{[b.place, `${daysBetween(b.start, b.end) + 1}d`].filter(Boolean).join(' · ')}</span></button>) })}
           </div>) })}
         {rows.length > 0 && <div className="sb-row sb-man"><div className="sb-lab"><b>Manpower</b><span>people booked of {total}</span></div>
           {dayList.map((d) => { const n = booked(d), p = total ? Math.min(100, Math.round((n / total) * 100)) : 0; return <div key={d} className={`sb-cell ${[0, 6].includes(D(d).getDay()) ? 'off' : ''}`} title={`${n} of ${total} people booked, ${total - n} free`}><b>{n}</b><span className="small muted"> / {total}</span><div className="sb-meter"><i style={{ width: `${p}%` }} className={p >= 100 ? 'full' : p >= 80 ? 'high' : ''} /></div><span className="small faint">{total - n} free</span></div> })}</div>}
@@ -126,6 +140,14 @@ export function CrewTimeline({ from, days, canEdit }) {
         <h3 style={{ margin: 0 }}>{picked.title}</h3>
         <dl className="kv"><dt>Project</dt><dd>{picked.job_id ? <Link to={`/jobs/${picked.job_id}`}>{picked.job}</Link> : picked.job}</dd><dt>Assigned {picked.kind === 'work_order' ? 'crew' : 'to'}</dt><dd>{picked.rowName}</dd>
           <dt>Dates</dt><dd>{span(picked)} · {daysBetween(picked.start, picked.end) + 1} day{picked.end === picked.start ? '' : 's'}{!picked.firm && ' · not confirmed yet'}</dd>{picked.address && <><dt>Address</dt><dd>{picked.address}</dd></>}</dl>
+        {picked.kind === 'work_order' && (() => { const wo = Object.fromEntries(all.filter((x) => x.kind === 'work_order').map((x) => [x.id, x])), pre = data.links.filter((l) => l.after_id === picked.id), post = data.links.filter((l) => l.before_id === picked.id)
+          const name = (id) => (wo[id] ? `WO-${wo[id].number} ${wo[id].title} · ${wo[id].job} (${span(wo[id])})` : 'a work order with no date')
+          const can = all.filter((x) => x.kind === 'work_order' && x.id !== picked.id && !pre.some((l) => l.before_id === x.id)).sort((x, y) => (x.job_id === picked.job_id ? 0 : 1) - (y.job_id === picked.job_id ? 0 : 1) || x.start.localeCompare(y.start))
+          return (pre.length > 0 || post.length > 0 || canEdit) && <div className="sb-links">
+            {pre.map((l) => <div key={l.before_id} className="row between small" style={{ gap: 8 }}><span><b>Follows</b> {name(l.before_id)}{l.lag_days > 0 && `, ${l.lag_days} day${l.lag_days === 1 ? '' : 's'} after`}</span>{canEdit && <button className="link-btn" disabled={busy} aria-label={`Stop following WO-${wo[l.before_id]?.number}`} onClick={() => link(picked, l.before_id, false)}>Remove</button>}</div>)}
+            {post.map((l) => <div key={l.after_id} className="small"><b>Then</b> {name(l.after_id)}</div>)}
+            {canEdit && can.length > 0 && <select className="input" aria-label="This work order follows" value="" disabled={busy} onChange={(e) => e.target.value && link(picked, e.target.value, true)}><option value="">{pre.length ? 'Also follows…' : 'Follows other work…'}</option>{can.map((x) => <option key={x.id} value={x.id}>WO-{x.number} {x.title} · {x.job}{x.job_id === picked.job_id ? ' (this job)' : ''}</option>)}</select>}
+          </div> })()}
         {badKeys.has(picked.key) && <p className="small bad" style={{ margin: 0 }}>This one is in a scheduling conflict (listed above).</p>}
         <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
           {picked.kind === 'work_order' && <Link className="btn small primary" to={`/work-orders/${picked.id}`}>Open the work order</Link>}
