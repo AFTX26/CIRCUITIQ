@@ -154,7 +154,7 @@ describe('crew lead', () => {
     await see('lead1', '/crew', ['Rough Riders', 'Rough-in · 14 Sage Meadow Ln', '$1,300.00'], ['Trim Team', '$795.00', 'Backlog'])
     await see('lead1', `/crew/work-orders/${ID.wo}`, ['Rough-in', 'Bluebonnet Homes', '$1,300.00', '2,650 sq ft under roof', 'Approved and paid'], ['$3,486.94'])
     await see('lead1', `/crew/work-orders/${ID.wo2}`, ['This work order isn’t yours anymore'], ['$795.00'])
-    await see('lead1', '/crew/pay', ['Paid this year', '$1,300.00', 'Invoice 1', 'Schedule and pay', 'All your work', 'WO-1', 'Work scheduled ahead', 'paid the Friday of the next week'], ['$715.50', '$79.50'])
+    await see('lead1', '/crew/pay', ['Paid this year', '$1,300.00', 'Invoice 1', 'Crew Payments', 'Balance ready to pay', 'Schedule and pay', 'All your work', 'WO-1', 'Work scheduled ahead', 'paid the Friday of the next week'], ['$715.50', '$79.50'])
     const { payDate } = await import('../../src/pages/crew/CrewPortal.jsx'); const day = (x) => payDate(x).toDateString()
     expect([day('2026-12-07T15:00:00'), day('2026-12-09T15:00:00'), day('2026-12-10T15:00:00')]).toEqual(['Fri Dec 18 2026', 'Fri Dec 18 2026', 'Fri Dec 25 2026'])   // Mon and Wed: next week's Friday; Thu rolls a week
     await see('lead1', '/crew/compliance', ['Everything is current', 'Signed by Lou Lead', 'W-9: w9.pdf', 'J-1001'])
@@ -169,10 +169,10 @@ describe('crew lead', () => {
 
 describe('field employee', () => {
   it('schedule, time and job, with no money anywhere', async () => {
-    await see('emp', '/field', ['Hi Manny', 'Clock in', 'J-1 Lot 14 Sage Meadow', 'Set meter can'], ['$'])
-    await see('emp', '/field/time', ['My time', '7.00', 'Approved'], ['$'])
+    await see('emp', '/field', ['Manny', 'Here’s your day', 'Not clocked in', 'Clock in', 'J-1 Lot 14 Sage Meadow', 'Set meter can'], ['$'])
+    await see('emp', '/field/time', ['Time Clock', 'Not clocked in', 'Today’s timesheet', 'Weekly timesheet', 'Total hours', 'Regular hours', 'Overtime hours', '1.00 h', 'Approved'], ['$'])
     await see('emp', `/field/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'Set meter can and ground rods.', '2 ground rods'], ['$'])
-    await see('emp', '/payables', ['Hi Manny'], ['Crew pay'])
+    await see('emp', '/payables', ['Here’s your day'], ['Crew pay'])
   })
 })
 

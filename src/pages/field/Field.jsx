@@ -16,74 +16,116 @@ const where = () => new Promise((res) => {
 })
 const clockTime = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
-export function FieldHome() {
-  const s = useSession(); const toast = useToast()
-  const [dlg, setDlg] = useState(null); const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [, setNow] = useState(0)
-  const today = todayISO()
-  const { data, loading, error, reload } = useLoad(async () => {
-    const [open, items, jobs, codes] = await Promise.all([q(db('time_entries').select('*').is('clock_out', null).maybeSingle()), q(db('schedule_items').select('*').gte('work_date', today).order('work_date').limit(40)),
+const hms = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
+const directions = (j) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([j?.address, j?.city].filter(Boolean).join(', '))}`
+const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' }
+
+// The time clock itself, used on Today (compact) and on the Time tab (with the large running clock).
+function ClockCard({ big, onChange }) {
+  const toast = useToast(); const today = todayISO()
+  const [dlg, setDlg] = useState(false); const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [, setNow] = useState(0)
+  const { data, reload } = useLoad(async () => {
+    const [open, items, jobs, codes] = await Promise.all([q(db('time_entries').select('*').is('clock_out', null).maybeSingle()), q(db('schedule_items').select('job_id, cost_code_id').eq('work_date', today).limit(1)),
       q(db('job_directory').select('id, number, name, address, city, status').order('number', { ascending: false })), q(db('cost_codes').select('id, code, name').eq('active', true).order('code'))])
     return { open, items, jobs, codes }
   }, [])
-  useEffect(() => { const t = setInterval(() => setNow((n) => n + 1), 30000); return () => clearInterval(t) }, [])
-  if (loading || error) return <Loading error={error} />
-  const job = Object.fromEntries(data.jobs.map((j) => [j.id, j])); const openJobs = data.jobs.filter((j) => !['closed', 'canceled'].includes(j.status))
-  const jobOpts = openJobs.map((j) => [j.id, `J-${j.number} ${j.name}`])
-  const mine = data.items.filter((i) => i.work_date === today); const later = data.items.filter((i) => i.work_date > today)
-  const clockIn = async (v) => { const g = await where(); await rpc('clock_in', { p_job: v.job_id, p_phase: v.phase, p_cost_code: v.cost_code_id, p_lat: g.lat ?? null, p_lng: g.lng ?? null }); toast('Clocked in'); reload() }
-  const clockOut = async () => { setBusy(true); const g = await where(); const ok = await act(toast, () => rpc('clock_out', { p_note: note, p_lat: g.lat ?? null, p_lng: g.lng ?? null }), 'Clocked out'); setBusy(false); if (ok) { setNote(''); reload() } }
-  const mins = data.open ? Math.max(0, Math.floor((Date.now() - new Date(data.open.clock_in).getTime()) / 60000)) : 0
-  const tick = (i, done) => act(toast, () => rpc('schedule_item_done', { p_id: i.id, p_done: done })).then(reload)
+  useEffect(() => { const t = setInterval(() => setNow((n) => n + 1), big ? 1000 : 30000); return () => clearInterval(t) }, [big])
+  if (!data) return <div className="card"><p className="muted" style={{ margin: 0 }}>Loading the clock…</p></div>
+  const done = () => { reload(); onChange?.() }
+  const j = data.open && data.jobs.find((x) => x.id === data.open.job_id)
+  const clockIn = async (v) => { const g = await where(); await rpc('clock_in', { p_job: v.job_id, p_phase: v.phase, p_cost_code: v.cost_code_id, p_lat: g.lat ?? null, p_lng: g.lng ?? null }); toast('Clocked in'); done() }
+  const clockOut = async () => { setBusy(true); const g = await where(); const ok = await act(toast, () => rpc('clock_out', { p_note: note, p_lat: g.lat ?? null, p_lng: g.lng ?? null }), 'Clocked out'); setBusy(false); if (ok) { setNote(''); done() } }
+  const ms = data.open ? Date.now() - new Date(data.open.clock_in).getTime() : 0, mins = Math.floor(ms / 60000)
   return (
     <>
-      <div><h1>Hi {(s.profile.full_name || '').split(' ')[0] || 'there'}</h1><p className="muted" style={{ margin: 0 }}>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
-      <div className="card stack">
-        {data.open ? <>
-          <div className="row between"><div><Pill color="#16803C">On the clock</Pill><div style={{ marginTop: 6 }}><strong>{job[data.open.job_id] ? `J-${job[data.open.job_id].number} ${job[data.open.job_id].name}` : 'Job'}</strong></div><div className="small muted">Since {clockTime(data.open.clock_in)} · {PHASES[data.open.phase]}</div></div>
-            <div className="pay-big">{Math.floor(mins / 60)}:{String(mins % 60).padStart(2, '0')}</div></div>
-          <Field label="Note" hint="optional"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What you worked on" /></Field>
-          <button className="btn danger big" disabled={busy} onClick={clockOut}>Clock out</button></>
-          : <><div><Pill>Off the clock</Pill></div><button className="btn good big" onClick={() => setDlg({ clock: mine[0] || {} })}>Clock in</button></>}
-      </div>
-      <section className="stack gap-s"><h2>Today</h2>
-        {!mine.length && <p className="muted">Nothing scheduled for you today.</p>}
-        {mine.map((i) => <div key={i.id} className="wo-card" style={{ '--c': i.done ? '#16803C' : '#1F6FEB' }}>
-          <div className="row between"><Link to={`/field/jobs/${i.job_id}`}><strong>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : 'Job'}</strong></Link><label className="check"><input type="checkbox" checked={i.done} onChange={(e) => tick(i, e.target.checked)} />Done</label></div>
-          <div className="small muted">{[job[i.job_id]?.address, job[i.job_id]?.city].filter(Boolean).join(', ')}</div>{i.task && <div>{i.task}</div>}</div>)}
-      </section>
-      <MyWork />
-      {later.length > 0 && <section className="stack gap-s"><h2>Coming up</h2>{later.map((i) => <Link key={i.id} to={`/field/jobs/${i.job_id}`} className="wo-card"><div className="row between"><strong>{fmtDate(i.work_date)}</strong><span className="muted small">{Number(i.hours_planned)} h</span></div><div>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : ''}</div>{i.task && <div className="small muted">{i.task}</div>}</Link>)}</section>}
-      <section className="stack gap-s"><h2>Jobs</h2>{openJobs.slice(0, 30).map((j) => <Link key={j.id} to={`/field/jobs/${j.id}`} className="wo-card"><strong>J-{j.number} {j.name}</strong><div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')}</div></Link>)}</section>
-      {dlg?.clock && <FormModal title="Clock in" saveLabel="Clock in" onClose={() => setDlg(null)} onSave={clockIn} initial={{ job_id: dlg.clock.job_id, cost_code_id: dlg.clock.cost_code_id }}
-        fields={[{ key: 'job_id', label: 'Job', type: 'select', required: true, options: jobOpts, span2: true }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: data.codes.map((c) => [c.id, `${c.code} ${c.name}`]) }]}>
+      {data.open ? <>
+        <div className="card stack gap-s"><div className="row between"><span className="small muted">Current job</span><span className="delta good">● Clocked in</span></div>
+          <strong className="clock-job">{j ? j.name : 'Job'}</strong><div className="small muted">{j ? [`J-${j.number}`, j.address, j.city].filter(Boolean).join(' · ') : ''}{` · ${PHASES[data.open.phase] || ''}`}</div>
+          {!big && <div className="row between"><span className="small muted">Since {clockTime(data.open.clock_in)}</span><strong className="pay-big">{Math.floor(mins / 60)}:{String(mins % 60).padStart(2, '0')}</strong></div>}</div>
+        {big && <div className="clock-face" role="timer" aria-label="Time on this job"><span className="small">Time on job</span><b>{hms(ms)}</b><span className="small">Started {new Date(data.open.clock_in).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>}
+        <div className="card stack gap-s"><Field label="Note" hint="optional"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What you worked on" /></Field>
+          <button className="btn primary big" disabled={busy} onClick={clockOut}>Clock out</button></div></>
+        : <div className="card clock-off"><span className="chip-ic blue" aria-hidden="true">{Icon.history}</span><div className="grow"><span className="small muted">Session</span><strong>Not clocked in</strong></div><button className="btn primary big" onClick={() => setDlg(true)}>Clock in</button></div>}
+      {dlg && <FormModal title="Clock in" saveLabel="Clock in" onClose={() => setDlg(false)} onSave={clockIn} initial={{ job_id: data.items[0]?.job_id, cost_code_id: data.items[0]?.cost_code_id }}
+        fields={[{ key: 'job_id', label: 'Job', type: 'select', required: true, options: data.jobs.filter((x) => !['closed', 'canceled'].includes(x.status)).map((x) => [x.id, `J-${x.number} ${x.name}`]), span2: true }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: data.codes.map((c) => [c.id, `${c.code} ${c.name}`]) }]}>
         <p className="small muted" style={{ margin: 0 }}>Your location is recorded with the clock-in if your phone allows it.</p></FormModal>}
     </>
   )
 }
 
-export function FieldTime() {
-  const { data, loading, error } = useLoad(async () => {
-    const d = new Date(); d.setDate(d.getDate() - 27)
-    const [entries, jobs] = await Promise.all([q(db('time_entries').select('*').gte('clock_in', d.toISOString()).order('clock_in', { ascending: false })), q(db('job_directory').select('id, number, name'))])
-    return { entries, jobs }
+export function FieldHome() {
+  const s = useSession(); const toast = useToast(); const today = todayISO()
+  const { data, loading, error, reload } = useLoad(async () => {
+    const [items, jobs] = await Promise.all([q(db('schedule_items').select('*').gte('work_date', today).order('work_date').limit(40)), q(db('job_directory').select('id, number, name, address, city, status').order('number', { ascending: false }))])
+    return { items, jobs }
   }, [])
   if (loading || error) return <Loading error={error} />
-  const job = Object.fromEntries(data.jobs.map((j) => [j.id, `J-${j.number} ${j.name}`]))
-  const weekOf = (iso) => { const d = new Date(`${dayISO(iso)}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10) }
-  const weeks = {}
-  for (const e of data.entries) (weeks[weekOf(e.clock_in)] ||= []).push(e)
+  const job = Object.fromEntries(data.jobs.map((j) => [j.id, j])); const openJobs = data.jobs.filter((j) => !['closed', 'canceled'].includes(j.status))
+  const mine = data.items.filter((i) => i.work_date === today); const later = data.items.filter((i) => i.work_date > today)
+  const tick = (i, done) => act(toast, () => rpc('schedule_item_done', { p_id: i.id, p_done: done })).then(reload)
+  const phone = s.company?.phone
+  const Assign = ({ i, kicker, tone }) => { const j = job[i.job_id]; return (
+    <div className="card stack gap-s assign"><div className="row between"><span className="small muted">{kicker}</span><span className={`delta ${tone}`}>{i.done ? 'Done' : i.work_date === today ? 'Today' : 'Upcoming'}</span></div>
+      <Link to={`/field/jobs/${i.job_id}`} className="assign-job">{j ? `J-${j.number} ${j.name}` : 'Job'}</Link>
+      <div className="small muted">{fmtDate(i.work_date)}{Number(i.hours_planned) ? ` · ${Number(i.hours_planned)} h planned` : ''}</div>{j?.address && <div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')}</div>}
+      {i.task && <div className="assign-task">{i.task}</div>}
+      {i.work_date === today && <><div className="row" style={{ gap: 8 }}>{j?.address && <a className="btn primary grow" href={directions(j)} target="_blank" rel="noreferrer">Get directions</a>}{phone && <a className="btn" href={`tel:${phone}`}>Call office</a>}</div>
+        <label className="check"><input type="checkbox" checked={i.done} onChange={(e) => tick(i, e.target.checked)} />Done</label></>}
+    </div>) }
   return (
     <>
-      <h1>My time</h1>
-      {!data.entries.length && <p className="muted">Your clock-ins for the last four weeks show here.</p>}
-      {Object.entries(weeks).map(([wk, list]) => (
-        <div className="card" key={wk}>
-          <div className="row between" style={{ marginBottom: 8 }}><h2>Week of {fmtDate(wk)}</h2><strong>{list.reduce((a, e) => a + Number(e.hours || 0), 0).toFixed(2)} h</strong></div>
-          {list.map((e) => <div key={e.id} className="row between" style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
-            <div><strong>{fmtDate(dayISO(e.clock_in))}</strong> <span className="muted small">{clockTime(e.clock_in)} to {e.clock_out ? clockTime(e.clock_out) : 'now'}</span><div className="small muted">{job[e.job_id]}{e.note && ` · ${e.note}`}</div></div>
-            <div className="right">{e.hours != null ? `${Number(e.hours).toFixed(2)} h` : <Pill color="#16803C">On the clock</Pill>}{e.approved_at && <div className="small good">Approved</div>}</div></div>)}
-        </div>))}
-      <p className="small faint">See a mistake? Tell the office; they correct the entry.</p>
+      <div><h1>{hello()}, {(s.profile.full_name || '').split(' ')[0] || 'there'}</h1><p className="muted" style={{ margin: 0 }}>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}. Here’s your day.</p></div>
+      <ClockCard />
+      {!mine.length && <div className="card"><p className="muted" style={{ margin: 0 }}>Nothing scheduled for you today.</p></div>}
+      {mine.map((i, n) => <Assign key={i.id} i={i} kicker={n ? 'Also today' : 'Current assignment'} tone={i.done ? 'good' : 'info'} />)}
+      {later[0] && <Assign i={later[0]} kicker="Next assignment" tone="muted" />}
+      <MyWork />
+      {later.length > 1 && <section className="stack gap-s"><h2>Coming up</h2>{later.slice(1).map((i) => <Link key={i.id} to={`/field/jobs/${i.job_id}`} className="wo-card"><div className="row between"><strong>{fmtDate(i.work_date)}</strong><span className="muted small">{Number(i.hours_planned)} h</span></div><div>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : ''}</div>{i.task && <div className="small muted">{i.task}</div>}</Link>)}</section>}
+      <section className="stack gap-s"><h2>Jobs</h2>{openJobs.slice(0, 30).map((j) => <Link key={j.id} to={`/field/jobs/${j.id}`} className="wo-card"><strong>J-{j.number} {j.name}</strong><div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')}</div></Link>)}</section>
+    </>
+  )
+}
+
+const mondayOf = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dayISO(d.toISOString()) }
+const plus = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return dayISO(d.toISOString()) }
+
+export function FieldTime() {
+  const [tick, setTick] = useState(0); const [week, setWeek] = useState(null); const today = todayISO()
+  const { data, loading, error } = useLoad(async () => {
+    const d = new Date(); d.setDate(d.getDate() - 62)
+    const [entries, jobs] = await Promise.all([q(db('time_entries').select('*').gte('clock_in', d.toISOString()).order('clock_in', { ascending: false })), q(db('job_directory').select('id, number, name, city'))])
+    return { entries, jobs }
+  }, [tick])
+  if (loading && !data) return <Loading />
+  if (error) return <Loading error={error} />
+  const job = Object.fromEntries(data.jobs.map((j) => [j.id, j]))
+  const hrs = (list) => list.reduce((a, e) => a + Number(e.hours || 0), 0)
+  // open on this week; if nothing is on it yet, on the latest week that has time
+  const latest = data.entries[0] ? mondayOf(dayISO(data.entries[0].clock_in)) : mondayOf(today)
+  const wk = week || (data.entries.some((e) => mondayOf(dayISO(e.clock_in)) === mondayOf(today)) ? mondayOf(today) : latest)
+  const inWeek = data.entries.filter((e) => mondayOf(dayISO(e.clock_in)) === wk), total = hrs(inWeek), reg = Math.min(40, total), ot = Math.max(0, total - 40)
+  const days = Array.from({ length: 7 }, (_, i) => plus(wk, i)).map((d) => ({ d, list: inWeek.filter((e) => dayISO(e.clock_in) === d) })).filter((x) => x.list.length || (x.d <= today && new Date(`${x.d}T12:00:00`).getDay() % 6 !== 0))
+  const todays = data.entries.filter((e) => dayISO(e.clock_in) === today)
+  const short = (d) => new Date(`${d}T12:00:00`)
+  return (
+    <>
+      <div><h1>Time Clock</h1><p className="muted" style={{ margin: 0 }}>Clock time to jobs and see your timesheet.</p></div>
+      <ClockCard big onChange={() => setTick((t) => t + 1)} />
+      <div className="card"><div className="card-head"><h2>Today’s timesheet</h2><span className="small muted">{short(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>
+        {!todays.length ? <p className="muted" style={{ margin: 0 }}>No time today yet.</p> : <>
+          {todays.map((e) => <div key={e.id} className="ts-row"><span>{job[e.job_id]?.name || 'Job'} <span className="small muted">{clockTime(e.clock_in)} to {e.clock_out ? clockTime(e.clock_out) : 'now'}</span></span><b>{e.hours != null ? `${Number(e.hours).toFixed(2)} h` : 'On the clock'}</b></div>)}
+          <div className="ts-row total"><span>Total today</span><b>{hrs(todays).toFixed(2)} h</b></div></>}</div>
+      <div className="card stack gap-s"><div className="card-head"><h2>Weekly timesheet</h2>
+          <div className="row" style={{ gap: 6 }}><button className="btn small" aria-label="Earlier week" onClick={() => setWeek(plus(wk, -7))}>‹</button><button className="btn small" aria-label="Later week" disabled={wk >= mondayOf(today)} onClick={() => setWeek(plus(wk, 7))}>›</button></div></div>
+        <p className="small muted" style={{ margin: 0 }}>{short(wk).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – {short(plus(wk, 6)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
+        <div className="ts-sum"><div><span className="small muted">Total hours</span><b>{total.toFixed(2)}</b></div><div><span><i style={{ background: 'var(--good)' }} />Regular hours</span><b>{reg.toFixed(2)}</b><span><i style={{ background: '#6D4AD1' }} />Overtime hours</span><b>{ot.toFixed(2)}</b></div></div>
+        {!inWeek.length && <p className="muted" style={{ margin: 0 }}>No time in this week.</p>}
+        {days.map(({ d, list }) => (
+          <div key={d} className="ts-day"><div className="ts-date"><b>{short(d).toLocaleDateString('en-US', { weekday: 'short' })}</b><span>{short(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></div>
+            <div className="grow">{!list.length ? <span className="muted small">No time</span> : list.map((e) => <div key={e.id}><strong>{job[e.job_id]?.name || 'Job'}</strong><div className="small muted">{[job[e.job_id]?.city, `${clockTime(e.clock_in)} to ${e.clock_out ? clockTime(e.clock_out) : 'now'}`, e.note].filter(Boolean).join(' · ')}</div></div>)}</div>
+            <div className="right"><b>{!list.length ? '—' : list.some((e) => e.hours == null) ? 'On the clock' : `${hrs(list).toFixed(2)} h`}</b>{list.length > 0 && list.every((e) => e.approved_at) && <div className="small good">Approved</div>}</div></div>))}
+      </div>
+      <p className="small faint">Overtime is counted past 40 hours in the week. See a mistake? Tell the office; they correct the entry.</p>
     </>
   )
 }

@@ -116,7 +116,7 @@ function OfficeApp() {
 }
 
 function CrewApp() {
-  const tabs = [['/crew', 'Work', Icon.hardhat], ['/crew/pay', 'Pay', Icon.fees], ['/crew/compliance', 'Documents', Icon.file]]
+  const tabs = [['/crew', 'Today', Icon.hardhat], ['/crew/pay', 'Earnings', Icon.fees], ['/crew/compliance', 'Documents', Icon.file]]
   return (
     <PortalShell tabs={tabs}>
       <Suspense fallback={<Wait />}>
@@ -135,7 +135,7 @@ function CrewApp() {
 }
 
 function FieldApp() {
-  const tabs = [['/field', 'Today', Icon.calendar], ['/field/time', 'My time', Icon.history]]
+  const tabs = [['/field', 'Today', Icon.calendar], ['/field/time', 'Time', Icon.history]]
   return (
     <PortalShell tabs={tabs}>
       <Suspense fallback={<Wait />}>

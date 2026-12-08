@@ -108,7 +108,11 @@ export function CrewPay() {
   const ahead = live.filter((w) => ['sent', 'date_proposed', 'accepted', 'scheduled', 'rework'].includes(w.status)), owed = live.filter((w) => ['complete', 'invoiced'].includes(w.status))
   return (
     <>
-      <h1>Schedule and pay</h1>
+      <div><h1>Crew Payments</h1><p className="muted" style={{ margin: 0 }}>Schedule and pay: your work, invoices and payments.</p></div>
+      <div className={`pay-hero ${st('pending_confirm').length ? 'todo' : ''}`}>
+        <div><span className="small">Balance ready to pay</span><b>{money2(sum(st('confirmed', 'scheduled')))}</b><span className="small">{st('confirmed', 'scheduled').length ? `Confirmed invoices: ${st('confirmed', 'scheduled').map((i) => `WO-${i.detail?.work_order}`).join(', ')}` : 'Nothing confirmed and waiting'}</span></div>
+        {st('pending_confirm').length > 0 && <button className="btn primary" onClick={() => { setOpen(st('pending_confirm')[0]); setName('') }}>Confirm {money2(sum(st('pending_confirm')))}</button>}
+      </div>
       <div className="grid2">
         <div className="kpi"><div className="k">Work scheduled ahead</div><div className="v">{money2(sum(ahead, 'total_amount'))}</div><div className="s">{ahead.length} work order{ahead.length === 1 ? '' : 's'} not finished yet</div></div>
         <div className="kpi"><div className="k">Finished, not paid yet</div><div className="v">{money2(sum(owed, 'total_amount'))}</div><div className="s">Finished by a Wednesday, paid the Friday of the next week, once the inspection is signed off</div></div>
