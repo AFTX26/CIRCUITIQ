@@ -763,6 +763,14 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     click(i.container, 'All ('); await waitFor(() => expect(i.container.querySelector('.tabs button.on').textContent).toMatch(/^All/)); i.done()
     await see('sched', '/inspections', ['Inspections', 'First-pass rate'])
   })
+  it('cash flow forecast: cash today, week by week, and the what-if controls move the figures', async () => {
+    const v = await open('owner', '/financials?tab=cash'); await v.check(['Cash on hand', 'Forecast inflows', 'Forecast outflows', 'Projected ending cash', 'Cash balance forecast', 'What if', 'Cash risks', 'Week by week', 'Receivables in', 'Crew pay', 'Not counted'])
+    expect(v.container.querySelectorAll('.cash-tbl tbody tr').length).toBe(13); const end = () => v.container.querySelector('.cash-tbl tfoot td:last-child').textContent, inflow = () => v.container.querySelector('.cash-tbl tfoot td:nth-child(3)').textContent
+    const before = end(), inBefore = inflow(); fireEvent.change(v.container.querySelector('input[aria-label="Minimum cash to keep, dollars"]'), { target: { value: '99000000' } }); await shows(v, 'Projected shortfall')
+    fireEvent.change(v.container.querySelector('input[aria-label="Share of receivables collected, percent"]'), { target: { value: '0' } }); expect(inflow()).toBe('$0'); if (inBefore !== '$0') expect(end()).not.toBe(before)
+    click(v.container, '30 days'); await waitFor(() => expect(v.container.querySelectorAll('.cash-tbl tbody tr').length).toBe(5)); v.done()
+    await see('sched', '/financials?tab=cash', ['Not available'])
+  })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up

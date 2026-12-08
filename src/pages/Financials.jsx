@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../lib/db'
 import { FinOverview } from './FinOverview'
+import { CashFlow } from './CashFlow'
 import { Crud, Filters, Loading, PageHead, Tabs, cell, matches } from '../components/forms'
 import { Empty, Field, Icon, Modal, Pill, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
@@ -27,10 +28,11 @@ export function Financials() {
   return (
     <div className="stack">
       <PageHead title="Financial Command Center" sub="The company’s books, on the accrual method: a bill counts as a cost on the date on it, whenever it is paid." />
-      <Tabs tabs={[['overview', 'Overview'], ['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t })} />
+      <Tabs tabs={[['overview', 'Overview'], ['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['cash', 'Cash flow'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t })} />
       {tab === 'overview' && <FinOverview />}
       {tab === 'reports' && <Reports />}
       {tab === 'balance' && <BalanceSheet />}
+      {tab === 'cash' && <CashFlow />}
       {tab === 'bills' && <Bills data={data} can={can} cost={cost} pay={pay} reload={reload} company={s.company.id} />}
       {tab === 'bank' && <Bank />}
       {tab === 'vendors' && <Crud title="Vendors" table="vendors" order="name" asc noun="vendor" canWrite={can} canDelete={false} onChange={reload} empty="Add the supply houses, rental yards and anyone else you get bills from."
