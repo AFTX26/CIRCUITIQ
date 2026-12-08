@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../lib/db'
+import { supabase } from '../lib/supabase'
 import { FinOverview } from './FinOverview'
 import { CashFlow } from './CashFlow'
 import { Crud, Filters, Loading, PageHead, Tabs, cell, matches } from '../components/forms'
@@ -100,6 +101,29 @@ function BillModal({ bill, data, can, cost, pay, company, onClose, onDone }) {
     const file = e.target.files?.[0]; e.target.value = ''; if (!file) return
     setBusy(true); await act(toast, async () => { const up = await uploadFile(`${company}/bills/${f.bill_date.slice(0, 4)}`, file); setF((o) => ({ ...o, file_path: up.path, file_name: up.name })); setDirty(true) }, 'Attached'); setBusy(false)
   }
+  // Read the bill with the assistant: it fills in what is printed; the person checks it and saves. Nothing is saved by the reading.
+  const [seen, setSeen] = useState(null)
+  const readIt = async (e) => {
+    const file = e.target.files?.[0]; e.target.value = ''; if (!file) return
+    if (file.size > 4.5 * 1024 * 1024) { toast('That file is over 4.5 MB. Take a photo of the page instead, or enter it by hand.', 'bad'); return }
+    setBusy(true); setSeen(null)
+    try {
+      const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('The file couldn’t be opened.')); r.readAsDataURL(file) })
+      const { data: out, error } = await supabase.functions.invoke('ai-read-bill', { body: { data: b64, type: file.type } })
+      if (error) { let msg = ''; try { msg = (await error.context?.json?.())?.error || '' } catch { /* no body */ } throw new Error(msg || 'The file couldn’t be read just now. Enter it by hand.') }
+      if (out?.error) throw new Error(out.error)
+      const r = out.read || {}, day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '')
+      const vendor = vendors.find((v) => v.id === r.vendor_id) || vendors.find((v) => r.vendor && v.name.toLowerCase() === String(r.vendor).toLowerCase())
+      const got = (Array.isArray(r.lines) ? r.lines : []).filter((l) => Number(l.amount)).map((l) => { const acct = cost.find((a) => a.code === String(l.account_code || '')), job = data.jobs.find((j) => j.number === Number(l.job_number)); return { ...blank(), account_id: acct?.id || vendor?.default_account_id || '', job_id: job?.id || '', description: String(l.description || '').slice(0, 200), amount: String(Number(l.amount)) } })
+      setF((o) => ({ ...o, vendor_id: vendor?.id || o.vendor_id, number: r.number ? String(r.number).slice(0, 60) : o.number, bill_date: day(r.bill_date) || o.bill_date, due_date: day(r.due_date) || o.due_date }))
+      if (got.length) setLines(got); else if (Number(r.total)) setLines([{ ...blank(), account_id: vendor?.default_account_id || '', amount: String(Number(r.total)) }])
+      const sumLines = got.reduce((n, l) => n + Number(l.amount), 0)
+      setSeen({ vendor: r.vendor, matched: !!vendor, total: Number(r.total) || null, off: Number(r.total) && got.length && Math.abs(sumLines - Number(r.total)) > 0.01 ? sumLines : null, notes: r.notes, noAcct: got.some((l) => !l.account_id) })
+      setDirty(true)
+      const up = await uploadFile(`${company}/bills/${(day(r.bill_date) || f.bill_date).slice(0, 4)}`, file); setF((o) => ({ ...o, file_path: up.path, file_name: up.name }))
+    } catch (err) { toast(err.message, 'bad') }
+    setBusy(false)
+  }
   const total = lines.reduce((n, l) => n + (Number(l.amount) || 0), 0)
   const ok = f.vendor_id && f.bill_date && lines.length > 0 && lines.every((l) => l.account_id && Number(l.amount)) && (bill.kind !== 'receipt' || f.paid_account_id)
   const save = async () => {
@@ -123,7 +147,15 @@ function BillModal({ bill, data, can, cost, pay, company, onClose, onDone }) {
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         {f.file_path ? <button className="btn small" onClick={() => act(toast, () => openFile(f.file_path))}>{Icon.file}{f.file_name || 'Open the file'}</button> : <span className="small muted">No file attached.</span>}
         {!locked && <label className="btn small">{Icon.camera}{busy ? 'Working…' : f.file_path ? 'Replace the file' : 'Attach the PDF or a photo'}<input type="file" accept="application/pdf,image/*" hidden onChange={attach} disabled={busy} /></label>}
+        {!locked && isNew && <label className="btn small primary">{Icon.spark}{busy ? 'Reading…' : 'Read it for me'}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden onChange={readIt} disabled={busy} aria-label="Read a bill or receipt for me" /></label>}
       </div>
+      {seen && <div className="callout" role="status"><strong>Filled in from the file. Check every figure before you save.</strong>
+        <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+          {seen.vendor && !seen.matched && <li>The vendor on it is “{seen.vendor}”, which isn’t in your vendor list. Choose the vendor, or add it with “+ New vendor”.</li>}
+          {seen.total != null && <li>Total printed on it: {money2(seen.total)}.{seen.off != null && ` The lines add up to ${money2(seen.off)}, so one of them needs fixing.`}</li>}
+          {seen.noAcct && <li>At least one line has no account yet.</li>}
+          {seen.notes && <li>{seen.notes}</li>}
+        </ul></div>}
       <div className="stack gap-s">
         <div className="small" style={{ fontWeight: 600 }}>What it was for</div>
         {lines.map((l, i) => (

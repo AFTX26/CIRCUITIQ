@@ -612,3 +612,4 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .tiles.six.cost-six .tile.stat .v { font-size: 21px; } @media (min-width: 1501px) { .tiles.six.cost-six .tile.stat.fin.row-tile { flex-direction: column; } }
 /* ---------- cash flow forecast ---------- */
 .field-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; } .risk { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; } .cash-tbl td.bad b { color: var(--bad); }
+.risk.sug { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 8px; }

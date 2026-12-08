@@ -724,7 +724,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.click(v.container.querySelector('.rail-fold')); expect(shell.className).not.toBe(first); v.done()
   })
   it('Ask CircuitIQ answers from what the role may see, keeps the conversation, and counts the questions', async () => {
-    const v = await open('owner', '/ask'); await v.check(['Ask CircuitIQ', 'Which jobs are at risk of going over budget?', 'Which crews have room next week?', 'Which leads need a follow-up?', 'This month: 0 of 1500 questions used'])
+    const v = await open('owner', '/ask'); await v.check(['Ask CircuitIQ', 'Which jobs are at risk of going over budget?', 'Which crews have room next week?', 'Which leads need a follow-up?', 'This month: 0 of 1500 questions used', 'Suggested actions'])
     click(v.container, 'Who owes us money, and how late is it?')
     await shows(v, 'Stand-in answer for owner'); await shows(v, 'books included'); await shows(v, 'earlier turns 0'); await shows(v, 'This month: 1 of 1500')
     const box = v.container.querySelector('.ask-box input'); fireEvent.change(box, { target: { value: 'And the oldest one?' } }); fireEvent.submit(v.container.querySelector('.ask-box'))
@@ -770,6 +770,18 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.change(v.container.querySelector('input[aria-label="Share of receivables collected, percent"]'), { target: { value: '0' } }); expect(inflow()).toBe('$0'); if (inBefore !== '$0') expect(end()).not.toBe(before)
     click(v.container, '30 days'); await waitFor(() => expect(v.container.querySelectorAll('.cash-tbl tbody tr').length).toBe(5)); v.done()
     await see('sched', '/financials?tab=cash', ['Not available'])
+  })
+  it('a bill is read from a file into the form for a person to check; nothing is saved by the reading', async () => {
+    const [{ n: before }] = await admin('select count(*)::int as n from bills')
+    const v = await open('owner', '/financials?tab=bills'); await shows(v, 'Open bills'); click(v.container, 'Add a bill'); await shows(v, 'Read it for me')
+    const input = () => v.container.ownerDocument.querySelector('input[aria-label="Read a bill or receipt for me"]')
+    fireEvent.change(input(), { target: { files: [new File(['%PDF-1.4 x'], 'bill.pdf', { type: 'application/pdf' })] } })
+    await shows(v, 'Filled in from the file. Check every figure before you save.'); await shows(v, 'Total printed on it: $321.50'); await shows(v, 'The lines add up to $320.00'); await shows(v, 'Stamped past due.'); await shows(v, 'At least one line has no account yet')
+    const doc = v.container.ownerDocument; expect(doc.querySelector('input[aria-label="Line 1 description"]').value).toBe('Wire and cable'); expect(doc.querySelector('select[aria-label="Line 1 account"]').value).not.toBe(''); expect(doc.querySelector('select[aria-label="Line 1 job"]').value).not.toBe('')
+    expect(doc.querySelector('select[aria-label="Line 2 account"]').value).toBe(''); expect([...doc.querySelectorAll('input[type="date"]')].map((i) => i.value)).toEqual(expect.arrayContaining(['2026-11-30', '2026-12-30']))
+    fireEvent.change(input(), { target: { files: [new File(['x'], 'photo.png', { type: 'image/png' })] } }); await shows(v, '“Brand New Supply Co”, which isn’t in your vendor list'); v.done()
+    const [{ n: after }] = await admin('select count(*)::int as n from bills'); expect(after).toBe(before)
+    const [{ n: logged }] = await admin("select count(*)::int as n from ai_usage where kind = 'read_bill'"); expect(logged).toBe(2)
   })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })

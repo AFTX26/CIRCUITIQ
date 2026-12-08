@@ -107,6 +107,13 @@ export const supabase = {
   // the server function, stood in for: it gathers the figures as the signed-in person (so the role rules are the real ones),
   // counts the question, and answers with what it was given instead of calling the outside service
   functions: { invoke: async (name, { body } = {}) => {
+    if (name === 'ai-read-bill') {   // reads nothing: answers as if the file were a bill from the first vendor, so the form-filling is what gets tested
+      const books = await rpc('fin_bills'); if (books.error || !books.data.can_write) return { data: { error: 'Your role can\u2019t enter bills.' }, error: null }
+      await rpc('ai_log', { p_kind: 'read_bill', p_question: 'Read a bill or receipt', p_in: 900, p_out: 120 })
+      const acct = books.data.accounts.find((a) => a.type === 'cogs'), v = books.data.vendors[0]
+      return { data: { read: { vendor: body.type === 'image/png' ? 'Brand New Supply Co' : v?.name, vendor_id: body.type === 'image/png' ? null : v?.id, number: 'S-777', bill_date: '2026-11-30', due_date: '2026-12-30', total: 321.5,
+        lines: [{ description: 'Wire and cable', amount: 300, account_code: acct?.code, job_number: books.data.jobs[0]?.number }, { description: 'Devices', amount: 20, account_code: 'nope', job_number: null }], notes: 'Stamped past due.' } }, error: null }
+    }
     if (name !== 'ai-ask') return { data: null, error: { message: 'Function not found' } }
     const ctx = await rpc('ai_context'); if (ctx.error) return { data: { error: ctx.error.message }, error: null }
     await rpc('ai_log', { p_kind: 'ask', p_question: body.question, p_in: 100, p_out: 20 })
