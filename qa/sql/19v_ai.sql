@@ -37,3 +37,7 @@ begin
   exception when others then if sqlerrm <> 'undo' then raise; end if; end;
   perform t.as_admin();
 end $$;
+-- the API runs "stable" functions read-only, and the books functions ai_context calls may write the starter accounts
+do $$ begin
+  perform t.ok((select provolatile = 'v' from pg_proc where proname = 'ai_context'), 'ai_context is not marked read-only, so the API can run the books functions inside it');
+end $$;
