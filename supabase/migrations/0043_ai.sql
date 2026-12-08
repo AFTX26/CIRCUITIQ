@@ -45,9 +45,9 @@ begin
   end if;
   if money then
     out := out || jsonb_build_object(
-      'profit_and_loss_this_year', fin_pnl(date_trunc('year', today)::date, today, null) - 'accounts',
-      'profit_and_loss_last_30_days', (fin_pnl(today - 30, today, null) - 'accounts') - 'jobs',
-      'balance_sheet', fin_balance(today) - 'accounts',
+      'profit_and_loss_this_year', fin_pnl(date_trunc('year', today)::date, today, null) - 'job_list',
+      'profit_and_loss_last_30_days', (fin_pnl(today - 30, today, null) - 'job_list') - 'jobs',
+      'balance_sheet', fin_balance(today),
       'open_invoices', (select coalesce(jsonb_agg(jsonb_build_object('invoice', 'INV-' || i.number, 'job', j.name, 'customer', cu.name, 'issued', i.issue_date, 'due', i.due_date, 'total', i.total, 'paid', i.paid_amount, 'days_late', greatest(0, today - i.due_date)) order by i.due_date), '[]')
         from invoices i join jobs j on j.id = i.job_id left join customers cu on cu.id = j.customer_id where i.company_id = c and i.status = 'sent'));
   end if;

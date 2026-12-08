@@ -9,8 +9,8 @@ begin
     j := ai_context();
     perform t.ok(j->>'company' = 'Sample Electric' and jsonb_array_length(j->'jobs') >= 8 and (j->'jobs'->0) ? 'contract', 'the owner''s question sees the jobs with their contract amounts');
     perform t.ok(jsonb_array_length(j->'work_orders') >= 5 and (j->'work_orders'->0) ? 'pay' and jsonb_array_length(j->'crews') >= 3 and (j->'crews'->0) ? 'booked_days_next_14', 'and the work orders, their pay, and each crew''s load');
-    perform t.ok((j->'profit_and_loss_this_year'->>'income')::numeric > 0 and (j->'balance_sheet') ? 'receivable' and jsonb_array_length(j->'open_invoices') >= 1 and j ? 'open_leads', 'and the books: profit and loss, balance sheet, open invoices; and the leads');
-    perform t.ok(not (j->'profit_and_loss_this_year') ? 'accounts' and length(j::text) < 60000, 'without the chart-of-accounts detail, and small enough to send');
+    perform t.ok(jsonb_array_length(j->'profit_and_loss_this_year'->'accounts') >= 3 and jsonb_array_length(j->'profit_and_loss_this_year'->'jobs') >= 3 and jsonb_array_length(j->'balance_sheet'->'accounts') >= 3 and (j->'balance_sheet') ? 'receivable' and jsonb_array_length(j->'open_invoices') >= 1 and j ? 'open_leads', 'and the books: profit and loss, balance sheet, open invoices; and the leads');
+    perform t.ok(not (j->'profit_and_loss_this_year') ? 'job_list' and not (j->'profit_and_loss_last_30_days') ? 'jobs' and length(j::text) < 60000, 'without the repeated job lists, and small enough to send');
     perform ai_log('ask', 'Which jobs are at risk?', 4200, 310); perform ai_log('', repeat('x', 900), -5, null);
     j := ai_usage_month();
     perform t.ok((j->>'questions')::int = 2 and (j->>'input_tokens')::int = 4200 and (j->>'output_tokens')::int = 310 and (j->'people'->0->>'questions')::int = 2, 'each question is counted for the month, by person');
