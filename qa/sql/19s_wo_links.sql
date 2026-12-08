@@ -24,6 +24,21 @@ begin
     perform t.refused(format('insert into wo_links (company_id, before_id, after_id) values (%L, %L, %L)', co, c, d), 'links are made through the function only');
     j := wo_followers_shift(a);
     perform t.ok(jsonb_array_length(j->'moves') = 0 and jsonb_array_length(j->'stuck') = 0, 'as scheduled, nothing that follows starts too early');
+    -- the same warnings wherever a date is set, and what the work order's page shows
+    perform t.ok(jsonb_array_length(wo_schedule_check(b, '2031-09-04', '2031-09-04')) = 0, 'a free stretch after the work it follows has no warnings');
+    j := wo_schedule_check(b, '2031-09-03', '2031-09-04');
+    perform t.ok(jsonb_array_length(j) = 2 and j->>0 like '% is already on WO-%Sep 1 to Sep 3.' and j->>1 like 'It follows WO-%, which finishes Sep 3.', 'starting on the last day of the work it follows: its crew is still there, and that work isn''t finished');
+    j := wo_schedule_check(c, '2031-09-06', '2031-09-06');
+    perform t.ok(exists (select 1 from jsonb_array_elements_text(j) x where x like 'It follows WO-9101 %finishes Sep 5, and is meant to start at least 1 day after that.'), 'a gap after the earlier work is part of the warning');
+    j := wo_schedule_check(a, '2031-09-02', '2031-09-04');
+    perform t.ok(exists (select 1 from jsonb_array_elements_text(j) x where x like 'WO-9101 % follows it and starts Sep 4.'), 'moving the earlier work later warns about what follows it');
+    j := wo_links_get(b);
+    perform t.ok((j->>'can_edit')::boolean and jsonb_array_length(j->'follows') = 1 and j->'follows'->0->>'end' = '2031-09-03' and not (j->'follows'->0->>'late')::boolean and jsonb_array_length(j->'then') = 1 and j->'then'->0->>'number' = '9102' and (j->'then'->0->>'lag')::int = 1
+      and jsonb_array_length(j->'options') > 0 and not exists (select 1 from jsonb_array_elements(j->'options') x where x->>'id' in (a::text, b::text)) and (j->'options'->0->>'same_job')::boolean,
+      'a work order''s page gets what it follows, what follows it, and what else it could follow, this job''s first');
+    perform t.as_user(u_a); perform t.ok(not (wo_links_get(b)->>'can_edit')::boolean, 'accounting can read the links');
+    perform t.as_user(u_l); perform t.refused(format('select wo_schedule_check(%L, %L)', b, '2031-09-03'), 'a crew lead can''t ask');
+    perform t.as_user(u_s);
     perform wo_schedule(a, '2031-09-03', '2031-09-05');   -- A slips two days: now ends Fri Sep 5
     j := wo_followers_shift(a);
     perform t.ok(jsonb_array_length(j->'moves') = 2 and not (j->>'applied')::boolean

@@ -9,6 +9,7 @@ import { useSession } from '../lib/session'
 import { CREW_INV_STATUS, WO_PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, money2 } from '../lib/format'
 import { PayRequest, WoInspection } from './Inspections'
+import { WoLinks, checkSchedule, offerFollowers } from '../components/WoLinks'
 
 export function PayBreakdown({ w, adders, backcharges }) {
   return (
@@ -42,7 +43,7 @@ export function WorkOrderDetail() {
   const { w } = data
   if (!w) return <div className="empty"><h2>Work order not found</h2></div>
   const done = () => { reload(); setTick((t) => t + 1); setDlg(null) }
-  const go = (fn, args, ok) => act(toast, () => rpc(fn, args), ok).then((r) => r && done())
+  const go = (fn, args, ok) => act(toast, () => rpc(fn, args), ok).then((r) => { if (r) done(); return r })
   const crew = data.crews.find((c) => c.id === w.crew_id)
   const st = w.status; const pre = ['draft', 'sent', 'declined', 'expired', 'date_proposed', 'accepted', 'scheduled'].includes(st)
   const requested = data.adders.filter((a) => a.status === 'requested')
@@ -62,7 +63,7 @@ export function WorkOrderDetail() {
             <p><Link to={`/jobs/${w.job_id}`}>J-{w.job_number} {w.job_name}</Link> · <Link to={`/crews/${w.crew_id}`}>{crew?.name}</Link> · <Status map={WO_STATUS} value={st} /></p></div>
           <div className="row">
             {canFlow && ['draft', 'declined', 'expired'].includes(st) && <button className="btn primary" onClick={send}>{Icon.send}{st === 'draft' ? 'Send to crew' : 'Send again'}</button>}
-            {canFlow && st === 'date_proposed' && <><button className="btn good" onClick={() => go('wo_confirm_date', { p_id: id, p_ok: true }, 'Date confirmed and scheduled')}>Confirm {fmtDate(w.proposed_start)}</button>
+            {canFlow && st === 'date_proposed' && <><button className="btn good" onClick={async () => { if (!(await checkSchedule(id, w.proposed_start, w.target_start && w.target_end >= w.target_start ? new Date(new Date(`${w.proposed_start}T12:00:00`).getTime() + (new Date(`${w.target_end}T12:00:00`) - new Date(`${w.target_start}T12:00:00`))).toISOString().slice(0, 10) : w.proposed_start))) return; if (await go('wo_confirm_date', { p_id: id, p_ok: true }, 'Date confirmed and scheduled')) { if (await offerFollowers(toast, id, w.number)) done() } }}>Confirm {fmtDate(w.proposed_start)}</button>
               <button className="btn" onClick={() => go('wo_confirm_date', { p_id: id, p_ok: false }, 'Sent back to the crew')}>Can’t use that date</button></>}
             {canFlow && ['accepted', 'scheduled'].includes(st) && <button className={`btn ${st === 'accepted' ? 'primary' : ''}`} onClick={() => setDlg('schedule')}>{Icon.calendar}{st === 'accepted' ? 'Schedule' : 'Reschedule'}</button>}
             {canApprove && st === 'complete' && <><button className="btn good" onClick={() => setDlg('approve')}>{Icon.converted}Approve</button><button className="btn" onClick={() => setDlg('rework')}>Send back for rework</button></>}
@@ -80,6 +81,7 @@ export function WorkOrderDetail() {
       {st === 'complete' && <div className="callout good"><strong>Payment requested</strong> on {fmtDateTime(w.completed_at)}.{w.completed_note && ` “${w.completed_note}”`} Review the photos, then schedule the post-work inspection. Once it is signed off, approve it to release the pay.</div>}
       {['complete', 'invoiced', 'paid'].includes(st) && <PayRequest w={w} />}
       {['accepted', 'scheduled', 'rework', 'complete', 'invoiced', 'paid'].includes(st) && <WoInspection w={w} />}
+      {seesPay && st !== 'void' && <WoLinks id={id} reloadKey={tick} onChange={() => setTick((t) => t + 1)} />}
       {requested.length > 0 && canApprove && <div className="callout warn"><strong>Extras the crew requested:</strong>{requested.map((a) => <div className="row between" key={a.id} style={{ marginTop: 6 }}><span>{a.name} × {Number(a.qty)} = {money2(a.amount)}{a.note && <span className="muted"> · {a.note}</span>}</span>
         <span><button className="btn small good" onClick={() => go('wo_adder_decide', { p_adder_row: a.id, p_approve: true }, 'Extra approved')}>Approve</button> <button className="btn small" onClick={() => go('wo_adder_decide', { p_adder_row: a.id, p_approve: false }, 'Extra not approved')}>Don’t approve</button></span></div>)}</div>}
 
@@ -113,7 +115,7 @@ export function WorkOrderDetail() {
       <div className="card"><h2 style={{ marginBottom: 10 }}>History</h2><History entity="work_order" id={id} reloadKey={tick} /></div>
 
       {dlg === 'schedule' && <FormModal title="Schedule" saveLabel="Schedule" onClose={() => setDlg(null)} initial={{ start: w.scheduled_start || w.target_start, end: w.scheduled_end || w.target_end }}
-        fields={[{ key: 'start', label: 'Start', type: 'date', required: true }, { key: 'end', label: 'Finish', type: 'date' }]} onSave={async (v) => { await rpc('wo_schedule', { p_id: id, p_start: v.start, p_end: v.end }); done() }} />}
+        fields={[{ key: 'start', label: 'Start', type: 'date', required: true }, { key: 'end', label: 'Finish', type: 'date' }]} onSave={async (v) => { if (!(await checkSchedule(id, v.start, v.end))) { toast('Not scheduled.'); return } await rpc('wo_schedule', { p_id: id, p_start: v.start, p_end: v.end }); await offerFollowers(toast, id, w.number); done() }} />}
       {dlg === 'edit' && <FormModal title="Edit work order" onClose={() => setDlg(null)} initial={w} fields={[{ key: 'target_start', label: 'Target start', type: 'date' }, { key: 'target_end', label: 'Target finish', type: 'date' }, { key: 'scope', label: 'Scope and notes for the crew', type: 'textarea', rows: 5 }]}
         onSave={async (v) => { await rpc('wo_update_draft', { p_id: id, p_target_start: v.target_start, p_target_end: v.target_end, p_scope: v.scope }); done() }} />}
       {dlg === 'reassign' && <FormModal title="Reassign to another crew" saveLabel="Reassign" onClose={() => setDlg(null)}

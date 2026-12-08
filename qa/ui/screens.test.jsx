@@ -668,6 +668,31 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await admin("delete from schedule_items where task in ('Calendar test task', 'Second test task')"); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [ID.wo, was.status, was.s, was.e])
     await admin("update crews set specialty = '', headcount = 1")
   })
+  it('work order page: order of work, the gap between, and the warnings when a date is set', async () => {
+    const one = async (sql, a) => (await admin(sql, a))[0]
+    const o = await one("select id, number, status, scheduled_start::text as s, scheduled_end::text as e, target_start::text as ts, target_end::text as te from work_orders where company_id = (select company_id from work_orders where id = $1) and id <> $1 and status not in ('draft','declined','expired','void') order by number limit 1", [ID.wo])
+    const me = await one('select number, status, scheduled_start::text as s, scheduled_end::text as e from work_orders where id = $1', [ID.wo])
+    await admin("update work_orders set status = 'scheduled', scheduled_start = '2031-10-06', scheduled_end = '2031-10-08' where id = $1", [ID.wo])
+    await admin("update work_orders set status = 'accepted', scheduled_start = null, scheduled_end = null, proposed_start = null, target_start = '2031-10-20', target_end = '2031-10-21' where id = $1", [o.id])
+    let v = await open('owner', `/work-orders/${o.id}`); await shows(v, 'Order of work'); await v.check(['This work order isn’t tied to any other', 'Follows other work…'])
+    fireEvent.change(v.container.querySelector('select[aria-label="This work order follows"]'), { target: { value: ID.wo } })
+    await shows(v, `Follows WO-${me.number}`); const gap = await waitFor(() => { const i = v.container.querySelector('.wolinks input'); if (!i) throw new Error('no gap box'); return i })
+    fireEvent.change(gap, { target: { value: '2' } }); fireEvent.blur(gap); await waitFor(async () => expect((await one('select lag_days from wo_links where after_id = $1', [o.id])).lag_days).toBe(2))
+    // scheduling it the day after the earlier work ends breaks the two-day gap: it says so, and can be done anyway
+    click(v.container, 'Schedule'); let d = await dialog(); const dates = d.querySelectorAll('input[type=date]'); fireEvent.change(dates[0], { target: { value: '2031-10-09' } }); fireEvent.change(dates[1], { target: { value: '2031-10-10' } }); click(d, 'Schedule')
+    const warn = await waitFor(() => { const x = [...document.querySelectorAll('[role=dialog]')].pop(); if (!x || !x.textContent.includes('Before you schedule this')) throw new Error('no warning'); return x })
+    expect(warn.textContent).toContain(`It follows WO-${me.number}`); expect(warn.textContent).toContain('at least 2 days after'); click(warn, 'Schedule anyway')
+    await waitFor(async () => expect((await one('select status, scheduled_start::text as s from work_orders where id = $1', [o.id]))).toEqual({ status: 'scheduled', s: '2031-10-09' })); v.done(); cleanup()
+    // from the earlier work order's page: it lists what comes next, and moving it later offers to move that along
+    v = await open('owner', `/work-orders/${ID.wo}`); await shows(v, `Then WO-${o.number}`); await v.check(['starts before this is finished', '2 days after this'])
+    click(v.container, 'Reschedule'); d = await dialog(); const d2 = d.querySelectorAll('input[type=date]'); fireEvent.change(d2[0], { target: { value: '2031-10-08' } }); fireEvent.change(d2[1], { target: { value: '2031-10-10' } }); click(d, 'Schedule')
+    let nx = await waitFor(() => { const x = [...document.querySelectorAll('[role=dialog]')].pop(); if (!x || !/Before you schedule this|Move what follows/.test(x.textContent)) throw new Error('no dialog'); return x })
+    if (nx.textContent.includes('Before you schedule this')) { expect(nx.textContent).toContain(`WO-${o.number}`); click(nx, 'Schedule anyway'); nx = await waitFor(() => { const x = [...document.querySelectorAll('[role=dialog]')].pop(); if (!x || !x.textContent.includes('Move what follows')) throw new Error('no follow dialog'); return x }) }
+    click(nx, 'Move it'); await waitFor(async () => expect((await one('select scheduled_start::text as s, scheduled_end::text as e from work_orders where id = $1', [o.id]))).toEqual({ s: '2031-10-13', e: '2031-10-14' })); v.done(); cleanup()   // Oct 10 + 1 + 2 days' gap
+    await see('acct', `/work-orders/${o.id}`, [`Follows WO-${me.number}`], ['Follows other work…', 'Also follows…', 'Remove'])
+    await admin('delete from wo_links'); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [ID.wo, me.status, me.s, me.e])
+    await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4, target_start = $5, target_end = $6 where id = $1', [o.id, o.status, o.s, o.e, o.ts, o.te])
+  })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
     click(v.container, 'Add an individual'); const d = await dialog()

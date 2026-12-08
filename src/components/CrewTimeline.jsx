@@ -8,6 +8,7 @@ import { askConfirm, Field, Icon, Modal, Pill, useToast } from './ui'
 import { WO_STATUS } from '../lib/constants'
 import { todayISO } from '../lib/format'
 import { D, addDays, conflicts, daysBetween, fmt, lanes } from '../lib/cal'
+import { offerFollowers } from './WoLinks'
 
 const PALETTE = ['#3B5BDB', '#2B8A7E', '#D9822B', '#7048E8', '#D6453D', '#5C940D', '#0B7285', '#A61E4D']
 const PHASE = { rough: 'Rough-in', trim: 'Trim-out', other: 'Other work' }
@@ -67,18 +68,8 @@ export function CrewTimeline({ from, days, canEdit }) {
     const fresh = conflicts(all.map((x) => (x.key === b.key ? nb : x)), data.links).filter((c) => (c.a.key === b.key || c.b.key === b.key) && !had.has(`${c.type}|${c.a.key}|${c.b.key}`))
     return !fresh.length || askConfirm({ title: 'This makes a scheduling conflict', message: `${say(fresh[0])}.${fresh.length > 1 ? ` And ${fresh.length - 1} more.` : ''} You can move it anyway.`, confirmLabel: 'Move it anyway' })
   }
-  // What follows a work order that just moved: offer to move it along, keeping each one's length.
-  const follow = async (b) => {
-    if (!data.links.some((l) => l.before_id === b.id)) return
-    try {
-      const r = await rpc('wo_followers_shift', { p_id: b.id, p_apply: false })
-      const stuck = r.stuck.length ? ` ${r.stuck.map((x) => `WO-${x.number}`).join(', ')} ${r.stuck.length === 1 ? 'also starts too early but isn’t' : 'also start too early but aren’t'} accepted yet, so ${r.stuck.length === 1 ? 'its date' : 'their dates'} can’t be set here.` : ''
-      if (!r.moves.length) { if (stuck) toast(stuck.trim(), 'warn'); return }
-      if (await askConfirm({ title: `Move what follows WO-${b.number} too?`, message: `${r.moves.map((m) => `WO-${m.number} (${m.crew}) from ${day(m.from)} to ${day(m.to)}`).join('; ')}. Each keeps its length and its crew is told.${stuck}`, confirmLabel: r.moves.length === 1 ? 'Move it' : `Move all ${r.moves.length}`, cancelLabel: 'Leave them' })) {
-        await rpc('wo_followers_shift', { p_id: b.id, p_apply: true }); toast(`${r.moves.length} work order${r.moves.length === 1 ? '' : 's'} moved along.`)
-      }
-    } catch (e) { toast(e.message, 'bad') }
-  }
+  const follow = async (b) => { if (data.links.some((l) => l.before_id === b.id)) await offerFollowers(toast, b.id, b.number) }
+  const setLag = async (after, l, v) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 365 || n === l.lag_days) return; setBusy(true); if (await act(toast, () => rpc('wo_link_set', { p_after: after.id, p_before: l.before_id, p_lag: n }), n ? `At least ${n} day${n === 1 ? '' : 's'} between them` : 'Gap removed')) reload(); setBusy(false) }
   const link = async (after, before, on) => { setBusy(true); if (await act(toast, () => (on ? rpc('wo_link_set', { p_after: after.id, p_before: before, p_lag: 0 }) : rpc('wo_link_remove', { p_after: after.id, p_before: before })), on ? 'Linked' : 'Link removed')) reload(); setBusy(false) }
   const move = async (b, start, crewId) => {
     if (busy) return
@@ -144,7 +135,7 @@ export function CrewTimeline({ from, days, canEdit }) {
           const name = (id) => (wo[id] ? `WO-${wo[id].number} ${wo[id].title} · ${wo[id].job} (${span(wo[id])})` : 'a work order with no date')
           const can = all.filter((x) => x.kind === 'work_order' && x.id !== picked.id && !pre.some((l) => l.before_id === x.id)).sort((x, y) => (x.job_id === picked.job_id ? 0 : 1) - (y.job_id === picked.job_id ? 0 : 1) || x.start.localeCompare(y.start))
           return (pre.length > 0 || post.length > 0 || canEdit) && <div className="sb-links">
-            {pre.map((l) => <div key={l.before_id} className="row between small" style={{ gap: 8 }}><span><b>Follows</b> {name(l.before_id)}{l.lag_days > 0 && `, ${l.lag_days} day${l.lag_days === 1 ? '' : 's'} after`}</span>{canEdit && <button className="link-btn" disabled={busy} aria-label={`Stop following WO-${wo[l.before_id]?.number}`} onClick={() => link(picked, l.before_id, false)}>Remove</button>}</div>)}
+            {pre.map((l) => <div key={l.before_id} className="row between small" style={{ gap: 8 }}><span><b>Follows</b> {name(l.before_id)}{l.lag_days > 0 && `, ${l.lag_days} day${l.lag_days === 1 ? '' : 's'} after`}</span>{canEdit && <span className="row" style={{ gap: 6 }}><label className="row" style={{ gap: 6 }}>Days between <input key={`${picked.id}${l.before_id}${l.lag_days}`} className="input num" style={{ width: 60 }} inputMode="numeric" defaultValue={l.lag_days} disabled={busy} aria-label={`Days between WO-${wo[l.before_id]?.number} finishing and this starting`} onBlur={(e) => setLag(picked, l, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></label><button className="link-btn" disabled={busy} aria-label={`Stop following WO-${wo[l.before_id]?.number}`} onClick={() => link(picked, l.before_id, false)}>Remove</button></span>}</div>)}
             {post.map((l) => <div key={l.after_id} className="small"><b>Then</b> {name(l.after_id)}</div>)}
             {canEdit && can.length > 0 && <select className="input" aria-label="This work order follows" value="" disabled={busy} onChange={(e) => e.target.value && link(picked, e.target.value, true)}><option value="">{pre.length ? 'Also follows…' : 'Follows other work…'}</option>{can.map((x) => <option key={x.id} value={x.id}>WO-{x.number} {x.title} · {x.job}{x.job_id === picked.job_id ? ' (this job)' : ''}</option>)}</select>}
           </div> })()}
