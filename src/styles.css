@@ -490,3 +490,4 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .sb-bad { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; } .sb-bad .link-btn { text-align: left; }
 .sb-detail { border-left: 5px solid var(--c, var(--line-strong)); display: grid; gap: 8px; } .sb-kicker { text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
 @media (max-width: 760px) { .sb { --lab: 122px; --col: 96px; } .sb-lab { padding-left: 22px; font-size: 12.5px; } .sb-lab > i { left: 7px; } }
+.toast.warn { background: var(--warn); color: #fff; }

@@ -624,6 +624,22 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.click(bar); await waitFor(() => expect(cal.querySelector('.sb-detail')).toBeTruthy()); const det = cal.querySelector('.sb-detail')
     expect(det.textContent).toMatch(/Work order #\d+/); expect(det.textContent).toContain('Assigned crew'); expect(det.textContent).toContain('2 days'); expect(det.textContent).toContain('Open the work order')
     click(det, 'A day later'); await waitFor(async () => expect((await one("select (scheduled_start - (now() at time zone 'America/Chicago')::date) as d, scheduled_end - scheduled_start as n from work_orders where id = $1", [ID.wo]))).toEqual({ d: 1, n: 1 }))
+    // recurring days for an employee: every weekday for two weeks, then the rest of the run removed
+    click(cal, 'Schedule an employee'); let sd = await dialog(); const sels = sd.querySelectorAll('select')
+    fireEvent.change(sels[0], { target: { value: [...sels[0].options].find((o) => o.textContent.startsWith('Manny')).value } }); fireEvent.change(sels[1], { target: { value: ID.job } })
+    fireEvent.change(sd.querySelector('input[type=date]'), { target: { value: '2031-07-07' } }); fireEvent.change(sels[2], { target: { value: 'weekdays' } })
+    await waitFor(() => expect(sd.querySelectorAll('input[type=date]').length).toBe(2)); fireEvent.change(sd.querySelectorAll('input[type=date]')[1], { target: { value: '2031-07-18' } })
+    fireEvent.change(sd.querySelector('input[placeholder^="Pull wire"]'), { target: { value: 'Run test' } }); await waitFor(() => expect(sd.textContent).toContain('Schedule 10 days')); click(sd, 'Schedule 10 days')
+    await waitFor(async () => expect((await one("select count(*)::int as n, count(distinct series_id)::int as s from schedule_items where task = 'Run test'"))).toEqual({ n: 10, s: 1 }))
+    await admin("update schedule_items set work_date = (now() at time zone 'America/Chicago')::date + 1 where task = 'Run test' and work_date = '2031-07-07'")   // bring the run's first day into this week to click it
+    click(cal, 'Month'); click(cal, 'Week'); await shows(v, 'Run test')
+    fireEvent.click([...cal.querySelectorAll('.sb-bar')].find((b) => b.textContent.includes('Run test'))); await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain('In-house scheduled day'))
+    // moving it onto a day the person is already booked is a warning that asks first
+    click(cal.querySelector('.sb-detail'), '‹ A day earlier'); let wd = await dialog(); expect(wd.textContent).toContain('This makes a scheduling conflict'); expect(wd.textContent).toContain('is double-booked'); click(wd, 'Move it anyway')
+    await waitFor(async () => expect((await one("select count(*)::int as n from schedule_items where task = 'Run test' and work_date = (now() at time zone 'America/Chicago')::date")).n).toBe(1))
+    await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain('Remove this and the rest of the run'))
+    expect(cal.querySelector('.sb-detail').textContent).toContain('Remove this and the rest of the run'); click(cal.querySelector('.sb-detail'), 'Remove this and the rest of the run'); click(await dialog(), 'Remove them')
+    await waitFor(async () => expect((await one("select count(*)::int as n from schedule_items where task = 'Run test'")).n).toBe(0))
     click(cal, 'Month'); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeTruthy()); expect(cal.querySelectorAll('.cal-cell').length % 7).toBe(0); expect(cal.querySelector('.cal-cell.today').textContent).toContain('Calendar test task')
     click(cal, 'Mine'); await waitFor(() => expect(cal.querySelector('.cal-cell.today').textContent).not.toContain('Calendar test task')); click(cal, 'Everyone')
     fireEvent.click(cal.querySelector('.cal-cell.today .cal-num')); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeNull()); await shows(v, 'Everything on this day'); await waitFor(() => expect(cal.querySelectorAll('.sb-head .sb-day').length).toBe(1)); expect(cal.textContent).toContain('Manny')

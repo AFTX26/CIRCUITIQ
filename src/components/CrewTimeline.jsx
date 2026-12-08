@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
-import { askConfirm, Pill, useToast } from './ui'
+import { askConfirm, Field, Icon, Modal, Pill, useToast } from './ui'
 import { WO_STATUS } from '../lib/constants'
 import { todayISO } from '../lib/format'
 import { D, addDays, conflicts, daysBetween, fmt, lanes } from '../lib/cal'
@@ -15,18 +15,17 @@ const LIVE = ['sent', 'accepted', 'date_proposed', 'scheduled', 'complete', 'rew
 
 export function CrewTimeline({ from, days, canEdit }) {
   const toast = useToast(); const to = addDays(from, days - 1), today = todayISO()
-  const [tick, setTick] = useState(0), [sel, setSel] = useState(null), [only, setOnly] = useState(''), [over, setOver] = useState(null), [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0), [sel, setSel] = useState(null), [only, setOnly] = useState(''), [over, setOver] = useState(null), [busy, setBusy] = useState(false), [add, setAdd] = useState(false)
   const drag = useRef(null)
   const box = useRef(null)
   const { data, loading, error } = useLoad(async () => {
-    const [wos, crews, items, people] = await Promise.all([
+    const [wos, crews, items, people, jobs] = await Promise.all([
       q(db('work_orders').select('id, number, phase, status, crew_id, job_id, job_name, address, city, scheduled_start, scheduled_end, proposed_start, target_start, target_end').not('status', 'in', '(draft,declined,expired,void)')),
       q(db('crews').select('id, name, status, specialty, headcount').neq('status', 'inactive').order('name')),
-      q(db('schedule_items').select('id, employee_id, job_id, work_date, task, hours_planned, done').gte('work_date', from).lte('work_date', to)),
-      q(db('profiles').select('id, full_name, email').eq('active', true)),
+      q(db('schedule_items').select('id, employee_id, job_id, work_date, task, hours_planned, done, series_id').gte('work_date', from).lte('work_date', to)),
+      q(db('profiles').select('id, full_name, email, role').eq('active', true)),
+      q(db('job_directory').select('id, number, name, city, status').order('number', { ascending: false })),
     ])
-    const jobIds = [...new Set(items.map((i) => i.job_id))]
-    const jobs = jobIds.length ? await q(db('job_directory').select('id, number, name, city').in('id', jobIds)) : []
     return { wos, crews, items, people, jobs }
   }, [from, days, tick])
   // on a narrow screen only a few days fit: start the view at today instead of at the week's Sunday
@@ -38,7 +37,7 @@ export function CrewTimeline({ from, days, canEdit }) {
   const colorOf = (c, i) => (c.specialty ? PALETTE[kinds.indexOf(c.specialty) % PALETTE.length] : PALETTE[i % PALETTE.length])
   const person = Object.fromEntries(data.people.map((p) => [p.id, p.full_name || p.email])), job = Object.fromEntries(data.jobs.map((j) => [j.id, j]))
   const crewRows = data.crews.map((c, i) => ({ id: c.id, kind: 'crew', name: c.name, sub: [c.specialty, `${c.headcount} ${c.headcount === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · '), color: colorOf(c, i), headcount: c.headcount, specialty: c.specialty }))
-  const empIds = [...new Set(data.items.map((i) => i.employee_id))]
+  const empIds = [...new Set([...data.people.filter((p) => p.role === 'employee').map((p) => p.id), ...data.items.map((i) => i.employee_id)])]
   const empRows = empIds.map((id) => ({ id, kind: 'employee', name: person[id] || 'Employee', sub: 'In-house', color: '#16803C', headcount: 1 })).sort((a, b) => a.name.localeCompare(b.name))
   const rowName = Object.fromEntries([...crewRows, ...empRows].map((r) => [r.id, r.name]))
   const all = [
@@ -46,7 +45,7 @@ export function CrewTimeline({ from, days, canEdit }) {
       const end = w.scheduled_start ? w.scheduled_end || start : w.proposed_start ? start : w.target_end && w.target_end >= start ? w.target_end : start
       return { key: `w${w.id}`, kind: 'work_order', id: w.id, row: w.crew_id, rowName: rowName[w.crew_id], start, end, title: PHASE[w.phase], place: w.city || w.address, job_id: w.job_id, job: w.job_name, phase: w.phase, number: w.number, status: w.status, address: [w.address, w.city].filter(Boolean).join(', '),
         firm: !!w.scheduled_start, counts: LIVE.includes(w.status), movable: canEdit && ['accepted', 'scheduled'].includes(w.status), reassign: canEdit && ['sent', 'date_proposed', 'accepted', 'scheduled'].includes(w.status) } }).filter(Boolean),
-    ...data.items.map((i) => ({ key: `s${i.id}`, kind: 'schedule', id: i.id, row: i.employee_id, rowName: rowName[i.employee_id], start: i.work_date, end: i.work_date, title: i.task || 'Scheduled work', place: job[i.job_id]?.city || '', job_id: i.job_id, job: job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : '', hours: i.hours_planned, status: i.done ? 'done' : 'scheduled', firm: true, counts: !i.done })),
+    ...data.items.map((i) => ({ key: `s${i.id}`, kind: 'schedule', id: i.id, row: i.employee_id, rowName: rowName[i.employee_id], start: i.work_date, end: i.work_date, title: i.task || 'Scheduled work', place: job[i.job_id]?.city || '', job_id: i.job_id, job: job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : '', hours: i.hours_planned, status: i.done ? 'done' : 'scheduled', firm: true, counts: !i.done, series: i.series_id, movable: canEdit && !i.done })),
   ]
   const bad = conflicts(all), badKeys = new Set(bad.flatMap((c) => [c.a.key, c.b.key]))
   const inView = all.filter((b) => b.start <= to && b.end >= from)
@@ -57,19 +56,39 @@ export function CrewTimeline({ from, days, canEdit }) {
   const booked = (d) => [...crewRows, ...empRows].filter((r) => all.some((b) => b.row === r.id && b.counts && b.start <= d && d <= b.end)).reduce((n, r) => n + r.headcount, 0)
   const span = (b) => `${fmt(b.start, { month: 'short', day: 'numeric' })}${b.end !== b.start ? ` to ${fmt(b.end, { month: 'short', day: 'numeric' })}` : ''}`
 
+  const day = (d) => fmt(d, { month: 'short', day: 'numeric' })
+  const say = (c) => (c.type === 'double' ? `${c.who} is double-booked ${day(c.from)}${c.to !== c.from ? ` to ${day(c.to)}` : ''}: ${label(c.a)} and ${label(c.b)}`
+    : `${c.b.job}: trim-out (WO-${c.b.number}) starts ${day(c.b.start)}, before rough-in (WO-${c.a.number}) finishes ${day(c.a.end)}`)
+  // A move that would double-book someone, or put a phase ahead of the one it follows, is a warning: say so and ask.
+  const clear = async (b, start, rowId) => {
+    const nb = { ...b, start, end: addDays(start, daysBetween(b.start, b.end)), row: rowId || b.row, rowName: rowName[rowId || b.row] }
+    const had = new Set(bad.filter((c) => c.a.key === b.key || c.b.key === b.key).map((c) => `${c.type}|${c.a.key}|${c.b.key}`))
+    const fresh = conflicts(all.map((x) => (x.key === b.key ? nb : x))).filter((c) => (c.a.key === b.key || c.b.key === b.key) && !had.has(`${c.type}|${c.a.key}|${c.b.key}`))
+    return !fresh.length || askConfirm({ title: 'This makes a scheduling conflict', message: `${say(fresh[0])}.${fresh.length > 1 ? ` And ${fresh.length - 1} more.` : ''} You can move it anyway.`, confirmLabel: 'Move it anyway' })
+  }
   const move = async (b, start, crewId) => {
-    if (b.kind !== 'work_order' || busy) return
+    if (busy) return
+    if (b.kind === 'schedule') {
+      if (!b.movable || (start === b.start && (!crewId || crewId === b.row))) return
+      setBusy(true)
+      if (await clear(b, start, crewId) && await act(toast, () => q(db('schedule_items').update({ work_date: start, employee_id: crewId || b.row }).eq('id', b.id)), `${b.title} moved to ${fmt(start, { weekday: 'short', month: 'short', day: 'numeric' })}${crewId && crewId !== b.row ? ` for ${rowName[crewId]}` : ''}`)) reload()
+      setBusy(false); return
+    }
     setBusy(true)
     if (crewId && crewId !== b.row) {
       if (!b.reassign) toast('This work order can’t be given to another crew now.', 'bad')
       else if (await askConfirm({ title: `Give WO-${b.number} to ${rowName[crewId]}?`, message: 'It goes back to a draft at that crew’s rate, and has to be sent to them and accepted before it is on their calendar.', confirmLabel: 'Give it to them' })) { if (await act(toast, () => rpc('wo_reassign', { p_id: b.id, p_crew: crewId }), `WO-${b.number} is now a draft for ${rowName[crewId]}. Send it from the work order.`)) reload() }
     } else if (start !== b.start) {
       if (!b.movable) toast(b.status === 'sent' || b.status === 'date_proposed' ? 'This one isn’t accepted yet, so its date can’t be set here.' : 'This work order’s dates can’t change now.', 'bad')
-      else if (await act(toast, () => rpc('wo_schedule', { p_id: b.id, p_start: start, p_end: addDays(start, daysBetween(b.start, b.end)) }), `WO-${b.number} moved to ${fmt(start, { weekday: 'short', month: 'short', day: 'numeric' })}. The crew is told.`)) reload()
+      else if (await clear(b, start) && await act(toast, () => rpc('wo_schedule', { p_id: b.id, p_start: start, p_end: addDays(start, daysBetween(b.start, b.end)) }), `WO-${b.number} moved to ${fmt(start, { weekday: 'short', month: 'short', day: 'numeric' })}. The crew is told.`)) reload()
     }
     setBusy(false)
   }
-  const drop = (e, row, d) => { e.preventDefault(); setOver(null); const g = drag.current; drag.current = null; if (!g) return; const b = all.find((x) => x.key === g.key); if (!b || row.kind !== 'crew') return; move(b, addDays(d, -g.grab), row.id) }
+  const remove = async (b, rest) => {
+    if (rest && !(await askConfirm({ title: 'Remove the rest of this run?', message: `${b.rowName} comes off ${b.job} from ${day(b.start)} on. Days already done stay.`, confirmLabel: 'Remove them' }))) return
+    setBusy(true); try { const n = await rpc('schedule_remove', { p_item: b.id, p_rest: rest }); toast(`${n} scheduled day${n === 1 ? '' : 's'} removed`); setSel(null); reload() } catch (e) { toast(e.message, 'bad') } setBusy(false)
+  }
+  const drop = (e, row, d) => { e.preventDefault(); setOver(null); const g = drag.current; drag.current = null; if (!g) return; const b = all.find((x) => x.key === g.key); if (!b || row.kind !== (b.kind === 'schedule' ? 'employee' : 'crew')) return; move(b, addDays(d, -g.grab), row.id) }
 
   return (
     <div className="stack gap-s">
@@ -77,12 +96,11 @@ export function CrewTimeline({ from, days, canEdit }) {
         <select className="input" style={{ width: 230 }} aria-label="Which crews" value={only} onChange={(e) => setOnly(e.target.value)}>
           <option value="">All field crews</option>{kinds.map((k) => <option key={k} value={`k:${k}`}>{k} crews</option>)}{empRows.length > 0 && <option value="in-house">In-house employees</option>}
           <optgroup label="One crew">{crewRows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select>
+        {canEdit && <button className="btn small" onClick={() => setAdd(true)}>{Icon.plus}Schedule an employee</button>}
         <span className="small muted">{canEdit ? 'Select a work order to see its details. Drag one to another day to move it, or onto another crew to give it to them.' : 'Select a work order to see its details.'}</span>
       </div>
       {bad.length > 0 && <div className="callout warn" role="alert"><strong>{bad.length} scheduling conflict{bad.length === 1 ? '' : 's'}</strong>
-        <ul className="sb-bad">{bad.slice(0, 6).map((c, i) => <li key={i}><button className="link-btn" onClick={() => setSel(c.b.key)}>{c.type === 'double'
-          ? `${c.who} is double-booked ${fmt(c.from, { month: 'short', day: 'numeric' })}${c.to !== c.from ? ` to ${fmt(c.to, { month: 'short', day: 'numeric' })}` : ''}: ${label(c.a)} and ${label(c.b)}`
-          : `${c.b.job}: trim-out (WO-${c.b.number}) starts ${fmt(c.b.start, { month: 'short', day: 'numeric' })}, before rough-in (WO-${c.a.number}) finishes ${fmt(c.a.end, { month: 'short', day: 'numeric' })}`}</button></li>)}
+        <ul className="sb-bad">{bad.slice(0, 6).map((c, i) => <li key={i}><button className="link-btn" onClick={() => setSel(c.b.key)}>{say(c)}</button></li>)}
           {bad.length > 6 && <li className="muted">and {bad.length - 6} more</li>}</ul></div>}
       <div className="sb" ref={box} style={{ '--n': days }}>
         <div className="sb-row sb-head"><div className="sb-lab">Assigned crew</div>{dayList.map((d) => <div key={d} className={`sb-day ${d === today ? 'today' : ''} ${[0, 6].includes(D(d).getDay()) ? 'off' : ''}`}><span>{fmt(d, { weekday: 'short' })}</span><b>{D(d).getDate()}</b></div>)}</div>
@@ -91,7 +109,7 @@ export function CrewTimeline({ from, days, canEdit }) {
           <div key={r.id} className="sb-row" style={{ '--c': r.color, '--lanes': L.count }}>
             <div className="sb-lab" style={{ gridRow: `1 / span ${L.count}` }}><i />{r.kind === 'crew' ? <Link to={`/crews/${r.id}`}><b>{r.name}</b></Link> : <b>{r.name}</b>}<span>{r.sub}</span></div>
             {dayList.map((d, i) => <div key={d} className={`sb-cell ${d === today ? 'today' : ''} ${[0, 6].includes(D(d).getDay()) ? 'off' : ''} ${over === `${r.id}|${d}` ? 'over' : ''}`} style={{ gridColumn: i + 2, gridRow: `1 / span ${L.count}` }}
-              onDragOver={r.kind === 'crew' && canEdit ? (e) => { e.preventDefault(); if (over !== `${r.id}|${d}`) setOver(`${r.id}|${d}`) } : undefined} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, r, d)} />)}
+              onDragOver={canEdit ? (e) => { e.preventDefault(); if (over !== `${r.id}|${d}`) setOver(`${r.id}|${d}`) } : undefined} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, r, d)} />)}
             {mine.map((b) => { const a = Math.max(0, daysBetween(from, b.start)), z = Math.min(days - 1, daysBetween(from, b.end)); return (
               <button key={b.key} type="button" className={`sb-bar ${sel === b.key ? 'on' : ''} ${badKeys.has(b.key) ? 'bad' : ''} ${b.firm ? '' : 'soft'} ${b.counts ? '' : 'done'} ${b.start < from ? 'cut-l' : ''} ${b.end > to ? 'cut-r' : ''}`}
                 style={{ gridColumn: `${a + 2} / ${z + 3}`, gridRow: L.of.get(b.key) + 1 }} draggable={!!(b.movable || b.reassign)} aria-pressed={sel === b.key}
@@ -113,10 +131,42 @@ export function CrewTimeline({ from, days, canEdit }) {
           {picked.kind === 'work_order' && <Link className="btn small primary" to={`/work-orders/${picked.id}`}>Open the work order</Link>}
           {picked.movable && <><button className="btn small" disabled={busy} onClick={() => move(picked, addDays(picked.start, -1))}>‹ A day earlier</button><button className="btn small" disabled={busy} onClick={() => move(picked, addDays(picked.start, 1))}>A day later ›</button>
             <label className="row small" style={{ gap: 6 }}>Start <input className="input" style={{ width: 160 }} type="date" value={picked.start} onChange={(e) => e.target.value && move(picked, e.target.value)} /></label></>}
+          {picked.kind === 'schedule' && canEdit && <><button className="btn small ghost" disabled={busy} onClick={() => remove(picked, false)}>Remove this day</button>{picked.series && <button className="btn small ghost" disabled={busy} onClick={() => remove(picked, true)}>Remove this and the rest of the run</button>}</>}
           {picked.reassign && crewRows.length > 1 && <select className="input" style={{ width: 220 }} aria-label="Give to another crew" value="" disabled={busy} onChange={(e) => e.target.value && move(picked, picked.start, e.target.value)}><option value="">Give to another crew…</option>{crewRows.filter((r) => r.id !== picked.row).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}
         </div>
       </div>}
+      {add && <ScheduleModal people={data.people.filter((p) => ['employee', 'owner', 'pm'].includes(p.role))} jobs={data.jobs.filter((j) => !['closed', 'canceled'].includes(j.status))} first={from < today && today <= to ? today : from}
+        onClose={() => setAdd(false)} onDone={(r, who) => { setAdd(false); toast(`${r.added} day${r.added === 1 ? '' : 's'} scheduled${r.skipped ? `, ${r.skipped} already there` : ''}.${r.busy ? ` On ${r.busy} of them ${who} is already scheduled somewhere else.` : ''}`, r.busy ? 'warn' : undefined); reload() }} />}
     </div>
+  )
+}
+
+// Put an employee on a job for a day, or for a run of days: every weekday, or chosen weekdays, up to a last day.
+function ScheduleModal({ people, jobs, first, onClose, onDone }) {
+  const toast = useToast(); const [busy, setBusy] = useState(false)
+  const [f, setF] = useState({ employee_id: '', job_id: '', from: first, repeat: 'once', to: addDays(first, 4), weekdays: [1, 2, 3, 4, 5], task: '', hours_planned: '8' })
+  const set = (k) => (e) => setF((o) => ({ ...o, [k]: e.target.value }))
+  const days = f.repeat === 'once' ? 1 : (() => { let n = 0; const w = f.repeat === 'weekdays' ? [1, 2, 3, 4, 5] : f.weekdays; if (!f.to || f.to < f.from || daysBetween(f.from, f.to) > 183) return 0; for (let d = f.from; d <= f.to; d = addDays(d, 1)) if (w.includes(D(d).getDay())) n++; return n })()
+  const ok = f.employee_id && f.job_id && f.from && days > 0 && Number(f.hours_planned) >= 0 && Number(f.hours_planned) <= 24
+  const save = async () => {
+    setBusy(true)
+    try { onDone(await rpc('schedule_repeat', { p: { ...f, to: f.repeat === 'once' ? f.from : f.to, weekdays: f.repeat === 'custom' ? f.weekdays : [1, 2, 3, 4, 5].concat(f.repeat === 'once' ? [0, 6] : []) } }), people.find((p) => p.id === f.employee_id)?.full_name || 'they') } catch (e) { toast(e.message, 'bad') }
+    setBusy(false)
+  }
+  return (
+    <Modal title="Schedule an employee" onClose={onClose} footer={<button className="btn primary" disabled={busy || !ok} onClick={save}>Schedule {days > 1 ? `${days} days` : 'the day'}</button>}>
+      <div className="form">
+        <Field label="Employee"><select className="input" value={f.employee_id} onChange={set('employee_id')}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}</select></Field>
+        <Field label="Job"><select className="input" value={f.job_id} onChange={set('job_id')}><option value="">Choose…</option>{jobs.map((j) => <option key={j.id} value={j.id}>J-{j.number} {j.name}</option>)}</select></Field>
+        <Field label={f.repeat === 'once' ? 'Day' : 'First day'}><input className="input" type="date" value={f.from} onChange={set('from')} /></Field>
+        <Field label="Repeats"><select className="input" value={f.repeat} onChange={set('repeat')}><option value="once">Just this day</option><option value="weekdays">Every weekday, Monday to Friday</option><option value="custom">On chosen days of the week</option></select></Field>
+        {f.repeat !== 'once' && <Field label="Last day"><input className="input" type="date" value={f.to} min={f.from} onChange={set('to')} /></Field>}
+        <Field label="Hours a day"><input className="input" inputMode="decimal" value={f.hours_planned} onChange={set('hours_planned')} /></Field>
+      </div>
+      {f.repeat === 'custom' && <div className="row" style={{ flexWrap: 'wrap', gap: 10 }} role="group" aria-label="Days of the week">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w, i) => <label key={w} className="check"><input type="checkbox" checked={f.weekdays.includes(i)} onChange={(e) => setF((o) => ({ ...o, weekdays: e.target.checked ? [...o.weekdays, i] : o.weekdays.filter((x) => x !== i) }))} />{w}</label>)}</div>}
+      <Field label="What they’re doing" hint="optional"><input className="input" value={f.task} onChange={set('task')} placeholder="Pull wire, trim devices…" /></Field>
+      <p className="small muted" style={{ margin: 0 }}>{f.repeat === 'once' ? 'One scheduled day.' : days ? `${days} scheduled day${days === 1 ? '' : 's'}. Each can still be moved or removed by itself, or the rest of the run removed at once.` : 'Pick a last day on or after the first, within six months, with at least one of the chosen weekdays in between.'} The employee is told, and you are warned if they are already scheduled somewhere on any of those days.</p>
+    </Modal>
   )
 }
 const label = (b) => (b.kind === 'work_order' ? `WO-${b.number} ${b.title}` : b.title)
