@@ -834,7 +834,15 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       const p = await open('pm', `/jobs/${job.id}?tab=contracts`); await shows(p, 'Waiting for an owner to countersign'); expect([...p.container.querySelectorAll('button')].some((b) => b.textContent === 'Countersign')).toBe(false); p.done()
       const ow = await open('owner', `/jobs/${job.id}?tab=contracts`); await shows(ow, 'Waiting for an owner to countersign'); click(ow.container, 'Countersign'); await shows(ow, 'Your signature here is the company’s'); ow.done()
       await admin(`select t.as_user('${o.id}'), contract_countersign('${k.id}', 'Olivia Owner', 'Owner', 'data:image/png;base64,iVBORw0KGgo=')`)
-      const done = await open(null, `/sign/${l.token}`); await done.check(['Olivia Owner', 'Countersigned electronically', 'This contract is fully signed']); done.done()
+      const done = await open(null, `/sign/${l.token}`); await done.check(['Olivia Owner', 'Countersigned electronically', 'This contract is fully signed', 'Download the signed PDF'])
+      // the signed copy: a real PDF with the document, both signatures and the certificate page
+      const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:signed' }; URL.revokeObjectURL = () => {}
+      try {
+        click(done.container, 'Download the signed PDF'); await waitFor(() => expect(made.length).toBe(1), { timeout: 20000 })
+        expect(made[0].type).toBe('application/pdf'); expect(made[0].size).toBeGreaterThan(3000)
+        expect(done.container.textContent).not.toMatch(/couldn’t be made/)
+      } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0 }
+      done.done()
       const again = await open('owner', `/jobs/${job.id}?tab=contracts`); await shows(again, 'Countersigned by Olivia Owner'); await shows(again, 'fully signed'); again.done()
     } finally { await admin(`select set_config('app.contract_decide', '1', true); delete from sign_links where ref_id = '${k.id}'; delete from outbox where to_addr = 'bo@builder.test'; delete from contracts where id = '${k.id}'`).catch(() => {}) }
   }, 60000)

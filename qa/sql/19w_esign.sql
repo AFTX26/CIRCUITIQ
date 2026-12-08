@@ -61,3 +61,24 @@ begin
   exception when others then if sqlerrm <> 'undo' then raise; end if; end;
   perform t.as_admin();
 end $$;
+-- the certificate record: nothing before signing; after, the times, the address and a fingerprint that follows the document
+do $$
+declare u_o uuid; co uuid; cust uuid; job uuid; k uuid; tok text; j jsonb; f text; sig text := 'data:image/png;base64,iVBORw0KGgo=';
+begin
+  perform t.as_admin(); select id into u_o from auth.users where email = 'owner@a.test'; select company_id into co from profiles where id = u_o; select id into cust from customers where company_id = co and name = 'Bluebonnet Homes';
+  begin
+    perform t.as_user(u_o); insert into jobs (name, customer_id, address, city, sqft_living) values ('5 Record Ct', cust, '5 Record Ct', 'Celina', 1800) returning id into job;
+    insert into contracts (job_id, title, body) values (job, 'Record agreement', 'The contractor will wire the house at 5 Record Ct for the agreed price.') returning id into k; tok := contract_send(k);
+    perform t.as_admin(); perform set_config('role', 'anon', true);
+    j := sign_get(tok); perform t.ok(j->'record' = 'null'::jsonb and j->>'state' = 'open', 'an unsigned link gives no certificate record');
+    perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.9, 10.0.0.1","user-agent":"TestBrowser/1.0"}', true);
+    perform sign_submit(tok, 'accepted', 'Bo Builder', 'Owner', sig, true); j := sign_get(tok); f := j->'record'->>'fingerprint';
+    perform t.ok(j->'record'->>'ip' = '203.0.113.9' and j->'record'->>'browser' = 'TestBrowser/1.0' and j->'record'->>'viewed_at' is not null and j->'record'->>'reference' = left(tok, 12), 'a signed link gives the signer''s address, browser, first-opened time and a short reference');
+    perform t.as_admin();
+    perform t.ok(f ~ '^[0-9a-f]{64}$' and f = (select encode(sha256(convert_to(snapshot::text, 'UTF8')), 'hex') from sign_links where token = tok), 'and a SHA-256 fingerprint of the document as signed');
+    perform t.as_admin(); update sign_links set snapshot = snapshot || '{"body":"tampered"}' where token = tok;
+    perform t.ok((sign_get(tok)->'record'->>'fingerprint') <> f, 'the fingerprint changes if the stored document is altered');
+    raise exception 'undo';
+  exception when others then if sqlerrm <> 'undo' then raise; end if; end;
+  perform t.as_admin();
+end $$;
