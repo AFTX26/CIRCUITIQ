@@ -632,7 +632,9 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     const was = await one('select status, scheduled_start::text as s, scheduled_end::text as e from work_orders where id = $1', [ID.wo])
     await admin("update work_orders set status = 'scheduled', scheduled_start = (now() at time zone 'America/Chicago')::date, scheduled_end = (now() at time zone 'America/Chicago')::date + 1 where id = $1", [ID.wo])
     await admin("update crews set specialty = 'Residential', headcount = 4 where id = $1", [ID.crew1])
+    await admin("with l as (insert into leads (company_id, title, address, city) select company_id, 'Today visit lead', '5 Oak St', 'Celina' from profiles where email = 'owner@a.test' returning id, company_id) insert into lead_visits (company_id, lead_id, kind, at) select company_id, id, 'site_visit', now() from l")
     let v = await open('owner', '/'); await shows(v, 'Work map and schedule'); await shows(v, 'Calendar test task')
+    await shows(v, 'Site visit: Today visit lead')   // today's site visits are in the Today list
     await v.check(['Everyone', 'Mine', 'Day', 'Week', 'Month', 'Today', 'Assigned crew', 'All field crews', 'Manpower', 'people booked of', 'Residential · 4 people', 'Drag one to another day', 'scheduling conflict', 'is double-booked', 'Second test task'])
     const cal = v.container.querySelector('.mywork')
     expect(cal.querySelectorAll('.sb-head .sb-day').length).toBe(7); expect(cal.querySelectorAll('.sb-bar.bad').length).toBe(2)   // the two 8-hour days on one person
@@ -681,7 +683,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     v = await open('emp', '/field'); await shows(v, 'My work: map and schedule'); await shows(v, 'Calendar test task'); await v.check(['Day', 'Week', 'Month'], ['Everyone', '$', 'Assigned crew']); v.done(); cleanup()
     v = await open('lead1', '/crew'); await shows(v, 'My work: map and schedule'); await v.check(['Day', 'Week', 'Month'], ['Calendar test task', 'Everyone', 'Assigned crew']); v.done(); cleanup()
     await see('est', '/', ['Work map and schedule'], ['Calendar test task'])
-    await admin("delete from schedule_items where task in ('Calendar test task', 'Second test task')"); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [ID.wo, was.status, was.s, was.e])
+    await admin("delete from schedule_items where task in ('Calendar test task', 'Second test task')"); await admin("delete from leads where title = 'Today visit lead'"); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [ID.wo, was.status, was.s, was.e])
     await admin("update crews set specialty = '', headcount = 1")
   })
   it('work order page: order of work, the gap between, and the warnings when a date is set', async () => {

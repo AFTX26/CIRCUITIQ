@@ -3,7 +3,7 @@
 // decides what each role may see; money keys are simply absent for roles that don't see money.
 import { Link } from 'react-router-dom'
 import { rpc, useLoad } from '../lib/db'
-import { money, money2 } from '../lib/format'
+import { money, money2, todayISO } from '../lib/format'
 import { JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
 import { Loading, WORDS } from '../components/forms'
 import { Icon, Pill } from '../components/ui'
@@ -40,6 +40,7 @@ export function Dashboard() {
   const s = useSession()
   const { data: d, loading, error } = useLoad(() => rpc('dashboard_home'), [])
   const { data: demo } = useLoad(() => rpc('demo_status'), [])
+  const { data: mine } = useLoad(() => rpc('my_work', { p_from: todayISO(), p_to: todayISO() }).catch(() => []), [])   // today's site visits join the Today list
   if (loading || error) return <Loading error={error} />
   const owner = s.profile.role === 'owner', first = (s.profile.full_name || '').split(' ')[0] || 'there'
   const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'
@@ -58,6 +59,7 @@ export function Dashboard() {
     ['muted', 'Leads to follow up', d.follow_ups_due, '/leads'],
   ].filter((x) => x[2] > 0)
   const total = waiting.reduce((n, x) => n + x[2], 0)
+  const visits = (mine || []).filter((x) => x.kind === 'visit' && x.d1 === d.today && x.status !== 'done')
   const stages = (d.leads_by_stage || []).filter((x) => !x.is_won), top = Math.max(1, ...stages.map((x) => Number(x.value) || 0))
   const m = d.billed ? { b: d.billed, c: d.collected } : null, snap = d.snapshot
   const prev = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toLocaleDateString('en-US', { month: 'long' })
@@ -91,8 +93,9 @@ export function Dashboard() {
       <div className="home-3">
         <WeatherCard where={s.company.address} title="Weather" empty={<section className="card wx"><h2 className="wx-h">Weather</h2><p className="muted small" style={{ marginTop: 10 }}>Add your company’s address under {owner ? <Link to="/settings">Settings</Link> : 'Settings'} to see the week’s job-site weather here.</p></section>} />
         <section className="card"><div className="card-head"><h2>Today</h2><Link to="/board">Crew board</Link></div>
-          {!d.today_items.length ? <p className="muted">Nothing is scheduled for today.</p> : (
-            <ul className="rows">{d.today_items.map((x, i) => <li key={i}><Link to={TODAY_TO[x.kind] + (x.kind === 'follow_up' ? '' : x.id)}><b>{x.title}</b>{x.sub && <span className="small muted">{x.sub}</span>}</Link></li>)}</ul>)}
+          {!d.today_items.length && !visits.length ? <p className="muted">Nothing is scheduled for today.</p> : (
+            <ul className="rows">{d.today_items.map((x, i) => <li key={i}><Link to={TODAY_TO[x.kind] + (x.kind === 'follow_up' ? '' : x.id)}><b>{x.title}</b>{x.sub && <span className="small muted">{x.sub}</span>}</Link></li>)}
+              {visits.map((x) => <li key={x.id}><Link to={s.is('owner', 'estimator', 'pm') ? `/leads/${x.lead_id}` : '/'}><b>{x.title}: {x.sub}</b><span className="small muted">{[x.at && new Date(x.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), x.who, [x.address, x.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span></Link></li>)}</ul>)}
         </section>
         <section className="card"><div className="card-head"><h2>Waiting on you</h2></div>
           {!waiting.length ? <p className="muted">You’re caught up.</p> : (
