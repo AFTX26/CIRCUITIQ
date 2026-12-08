@@ -20,7 +20,7 @@ LEAD=$(one "select l.id from leads l join companies c on c.id=l.company_id where
 $P -q -c "update crews c set specialty = case when c.name like '%Trim%' then 'Trim' when c.name like '%Service%' then 'Service' else 'Residential' end, headcount = 2 + length(c.name) % 4 from companies co where co.id = c.company_id and co.name = 'Sample Electric'"
 OFFICE="/ /leads /leads/$LEAD /leads/$LEAD?tab=plans /leads/$LEAD?tab=walk /leads/$LEAD?tab=estimates /leads/$LEAD?tab=contracts /jobs/$JOB?tab=estimate /jobs/$JOB?tab=contracts /jobs/$JOB?tab=schedule /jobs/$JOB?tab=materials /takeoff/$JOB /financials /financials?tab=accounts /financials?tab=bank /financials?tab=reports /financials?tab=balance /customers /customers/$CUST /estimates /estimates/$EST /jobs /jobs/$JOB /board /work-orders /work-orders/$WO /crews /crews/$CREW /time /payables /billing /settings /settings?tab=crewpay /settings?tab=people /settings?tab=lists /settings?tab=delivery /settings?tab=sample"
 fail=0
-for w in 390 820 1280; do
+for w in 390 820 1024 1180 1280; do   # phone, iPad upright, small iPad on its side, iPad on its side, desktop
   echo "== office, ${w}px"; python3 qa/visual/shots.py sampleowner@sample.test "$OUT" $w $OFFICE || fail=1
 done
 echo "== crew lead, 390px"; python3 qa/visual/shots.py lead1@crew.test "$OUT" 390 /crew /crew/work-orders/$CWO /crew/work-orders/$CWO/walk /crew/pay /crew/compliance || fail=1

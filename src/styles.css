@@ -350,13 +350,26 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .tabbar button { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 8px 4px; font-size: 11px; font-weight: 600; color: var(--muted); background: none; border: 0; cursor: pointer; }
 .tabbar button svg { width: 22px; height: 22px; } .tabbar button.active { color: var(--blue); }
 /* iPad and small laptops: the rail shrinks to icons with a small label, always in view (no menu to open) */
-@media (min-width: 701px) and (max-width: 1100px) {
+@media (min-width: 701px) and (max-width: 1200px) {
   .shell { grid-template-columns: 78px minmax(0, 1fr); }
   .rail { position: sticky; inset: auto; width: auto; transform: none; padding: 12px 6px; gap: 2px; align-items: stretch; }
   .rail .brand { padding: 2px 0 10px; display: grid; justify-items: center; } .rail .brand .wordmark span, .rail .co, .rail .sect { display: none; }
   .rail a { flex-direction: column; gap: 3px; padding: 8px 2px; font-size: 10.5px; line-height: 1.15; text-align: center; min-height: 52px; justify-content: center; } .rail a svg { width: 22px; height: 22px; }
   .rail-scrim { display: none; } .topbar .menu-btn { display: none; } .topbar-brand { display: inline-flex; } .topbar { padding: 8px 16px; }
   .page { padding: 18px 18px 60px; }
+}
+/* iPad, upright or on its side: tabs wrap onto a second row instead of running off the edge; tables tighten up, let their
+   headings wrap, keep the row's buttons in view while the rest slides, and show a shadow on the side that has more */
+@media (min-width: 701px) { .tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; } .walk-side .tabs { flex-wrap: nowrap; overflow-x: auto; } }
+@media (min-width: 701px) and (max-width: 1200px) {
+  .tbl th { white-space: normal; padding: 8px 9px; vertical-align: bottom; } .tbl td { padding: 8px 9px; } .tbl th.num { white-space: normal; }
+  .tbl td:first-child { min-width: 118px; }
+  .tbl-wrap { background: linear-gradient(to right, var(--surface) 40%, transparent) left / 36px 100% no-repeat local, linear-gradient(to left, var(--surface) 40%, transparent) right / 36px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(10, 16, 30, .22), transparent) left / 12px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, rgba(10, 16, 30, .22), transparent) right / 12px 100% no-repeat scroll, var(--surface); }
+  .tbl thead th { background: color-mix(in srgb, var(--sunken) 92%, transparent); }
+  .tbl td.acts { position: sticky; right: 0; background: var(--surface); box-shadow: -8px 0 8px -8px rgba(10, 16, 30, .18); } .tbl tr.click:hover td.acts { background: var(--sunken); }
+  .tbl td .input { min-width: 54px; } .tbl td select.input { min-width: 104px; }
+  .page-head > .row { flex-wrap: wrap; justify-content: flex-end; }
 }
 @media (max-width: 700px) {
   .office-tabs { display: flex; } .topbar .menu-btn { display: none; }
@@ -472,7 +485,7 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 }
 /* the crew schedule: crews down the side, days across */
 .sb { --lab: 168px; --col: 104px; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; background: var(--surface); }
-.sb-row { display: grid; grid-template-columns: var(--lab) repeat(var(--n), minmax(var(--col), 1fr)); grid-auto-rows: minmax(52px, auto); border-top: 1px solid var(--line); min-width: max-content; position: relative; padding-bottom: 0; }
+.sb-row { display: grid; grid-template-columns: var(--lab) repeat(var(--n), minmax(var(--col), 1fr)); grid-auto-rows: minmax(52px, auto); border-top: 1px solid var(--line); min-width: calc(var(--lab) + var(--n) * var(--col)); position: relative; padding-bottom: 0; }
 .sb-row.sb-head { border-top: 0; grid-auto-rows: auto; background: var(--sunken); position: sticky; top: 0; z-index: 3; }
 .sb-lab { grid-column: 1; position: sticky; left: 0; z-index: 2; background: var(--surface); border-right: 1px solid var(--line); padding: 10px 10px 10px 26px; display: grid; align-content: start; gap: 1px; font-size: 13px; min-width: 0; }
 .sb-head .sb-lab { background: var(--sunken); font-weight: 700; padding-left: 12px; align-content: center; } .sb-lab a { color: inherit; } .sb-lab span { color: var(--muted); }
@@ -492,3 +505,6 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 @media (max-width: 760px) { .sb { --lab: 122px; --col: 96px; } .sb-lab { padding-left: 22px; font-size: 12.5px; } .sb-lab > i { left: 7px; } }
 .toast.warn { background: var(--warn); color: #fff; }
 .sb-links { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; } .sb-links select { max-width: 520px; }
+/* the crew schedule on an iPad: a whole week across without sliding */
+@media (min-width: 701px) and (max-width: 1200px) { .sb { --lab: 150px; --col: 92px; } .sb-lab { font-size: 12.5px; } }
+@media (min-width: 701px) and (max-width: 900px) { .sb { --lab: 124px; --col: 76px; } .sb-lab { padding-left: 22px; padding-right: 6px; } .sb-lab > i { left: 7px; } .sb-bar { margin: 5px 3px; padding: 4px 6px; } }
