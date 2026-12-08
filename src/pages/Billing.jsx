@@ -1,14 +1,15 @@
 // Everything billed to customers, across jobs: send, record payment, void.
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { db, q, useLoad, act } from '../lib/db'
 import { FormModal, Loading, PageHead, Status } from '../components/forms'
 import { Empty, askConfirm, useToast } from '../components/ui'
 import { INV_STATUS } from '../lib/constants'
 import { fmtDate, money2, todayISO } from '../lib/format'
+import { UnbilledWork } from './BillingSchedule'
 
 export function Billing() {
-  const toast = useToast(); const nav = useNavigate(); const [filter, setFilter] = useState('open'); const [pay, setPay] = useState(null)
+  const toast = useToast(); const nav = useNavigate(); const [sp, setSp] = useSearchParams(); const view = sp.get('tab') === 'unbilled' ? 'unbilled' : 'invoices'; const [filter, setFilter] = useState('open'); const [pay, setPay] = useState(null)
   const { data, loading, error, reload } = useLoad(async () => {
     const [invoices, jobs] = await Promise.all([q(db('invoices').select('*').order('number', { ascending: false })), q(db('job_directory').select('id, number, name, customer_name'))])
     return { invoices, jobs }
@@ -24,8 +25,10 @@ export function Billing() {
   return (
     <div className="stack">
       <PageHead title="Billing" sub="Invoices and pay applications are created on each job’s Billing tab.">
-        <select className="input" style={{ width: 170 }} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Status"><option value="open">Open</option><option value="all">All</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="paid">Paid</option><option value="void">Void</option></select>
+        <div className="seg" role="group" aria-label="View">{[['invoices', 'Invoices'], ['unbilled', 'Unbilled work']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} aria-pressed={view === k} onClick={() => setSp(k === 'invoices' ? {} : { tab: k }, { replace: true })}>{l}</button>)}</div>
+        {view === 'invoices' && <select className="input" style={{ width: 170 }} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Status"><option value="open">Open</option><option value="all">All</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="paid">Paid</option><option value="void">Void</option></select>}
       </PageHead>
+      {view === 'unbilled' ? <UnbilledWork /> : <>
       <div className="grid3"><div className="kpi"><div className="k">Receivables</div><div className="v">{money2(owed)}</div><div className="s">Sent and not yet paid</div></div></div>
       {!rows.length ? <Empty>No invoices here.</Empty> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Invoice</th><th>Job</th><th>For</th><th>Issued</th><th>Due</th><th>Status</th><th className="num">Amount</th><th /></tr></thead>
@@ -41,6 +44,7 @@ export function Billing() {
       {pay && <FormModal title={`Payment on INV-${pay.number}`} saveLabel="Mark paid" onClose={() => setPay(null)} initial={{ paid_amount: pay.total, paid_on: today }}
         fields={[{ key: 'paid_amount', label: 'Amount received', type: 'money', required: true }, { key: 'paid_on', label: 'Date', type: 'date', required: true }, { key: 'paid_reference', label: 'Reference', placeholder: 'Check number, ACH…', span2: true }]}
         onSave={async (v) => { await q(db('invoices').update({ ...v, status: 'paid' }).eq('id', pay.id)); reload() }} />}
+      </>}
     </div>
   )
 }

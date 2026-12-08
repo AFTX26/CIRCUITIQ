@@ -30,7 +30,7 @@ const Tile = ({ k, v, s, icon, tone = 'blue', pill, pillTone, to }) => (
 // this month against last month, as a signed percent
 const change = (now, before) => { const a = Number(now) || 0, b = Number(before) || 0; if (!b) return null; const p = Math.round(100 * (a - b) / Math.abs(b)); return [`${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}%`, p >= 0 ? 'good' : 'bad'] }
 const signed = (n) => `${n < 0 ? '-' : ''}${short(Math.abs(n))}`
-const KIND = [[/approval|declined|Extras/, 'Work orders'], [/Invoices|pay /, 'Money'], [/paperwork|documents/, 'Compliance'], [/Dates|Houses ready/, 'Schedule'], [/Proposals|Leads/, 'Sales']]
+const KIND = [[/approval|declined|Extras/, 'Work orders'], [/Invoices|pay |billed/, 'Money'], [/paperwork|documents/, 'Compliance'], [/Dates|Houses ready/, 'Schedule'], [/Proposals|Leads/, 'Sales']]
 const kindOf = (label) => (KIND.find(([re]) => re.test(label)) || [0, 'To do'])[1]
 
 // What the job is doing right now, in a line, and the badge that goes with it.
@@ -50,7 +50,9 @@ export function Dashboard() {
   const month = todayISO().slice(0, 8) + '01'
   const { data: pl } = useLoad(() => (s.is('owner', 'pm', 'accounting') ? rpc('fin_pnl', { p_from: month, p_to: todayISO(), p_job: null }).catch(() => null) : Promise.resolve(null)), [])
   const { data: mine } = useLoad(() => rpc('my_work', { p_from: todayISO(), p_to: todayISO() }).catch(() => []), [])   // today's site visits join the Today list
+  const { data: unb } = useLoad(() => (s.is('owner', 'pm', 'accounting') ? rpc('unbilled_work').catch(() => null) : Promise.resolve(null)), [])
   if (loading || error) return <Loading error={error} />
+  const readyToBill = (unb?.jobs || []).reduce((t, x) => t + (Number(x.ready_count) || 0), 0)
   const owner = s.profile.role === 'owner', first = (s.profile.full_name || '').split(' ')[0] || 'there'
   const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'
   const empty = !Object.keys(d.jobs_by_status || {}).length && !(d.leads_by_stage || []).some((x) => x.count > 0)
@@ -58,6 +60,7 @@ export function Dashboard() {
     ['bad', 'Work complete, waiting for your approval', d.awaiting_approval, '/work-orders?status=complete'],
     ['bad', 'Work orders declined or not answered', d.no_answer, '/work-orders?status=declined,expired'],
     ['bad', 'Invoices past due', d.overdue_invoices, '/billing'],
+    ['warn', 'Payments come due and not billed', readyToBill, '/billing?tab=unbilled'],
     ['bad', 'Active crews blocked by paperwork', d.crews_blocked, '/crews'],
     ['warn', 'Dates the crews proposed, to confirm', d.dates_to_confirm, '/work-orders?status=date_proposed'],
     ['warn', 'Houses ready with no work order', d.ready_unassigned, '/board'],

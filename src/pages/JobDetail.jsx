@@ -10,6 +10,7 @@ import { MaterialSheet } from './Materials'
 import { useSession } from '../lib/session'
 import { DoneForm, Walkthrough } from './Walkthrough'
 import { Contracts, JobEstimate, JobSchedule } from './JobWork'
+import { JobBillingSchedule } from './BillingSchedule'
 import { CO_STATUS, CREW_PHASES, WO_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, fmtSize, money, money2 } from '../lib/format'
 import { jobFields, sqftFields } from './Jobs'
@@ -336,6 +337,7 @@ function JobBilling({ j }) {
   }
   return (
     <div className="stack">
+      <JobBillingSchedule j={j} onChange={bump} />
       <div className="card">
         <div className="card-head"><h2>Invoices</h2><div className="row"><Link className="btn small ghost" to="/billing">All billing</Link><button className="btn small" onClick={() => setAdd(true)}>{Icon.plus}New invoice</button></div></div>
         {!data.invoices.length ? <p className="muted">Nothing billed yet.</p> : (

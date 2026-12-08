@@ -173,7 +173,7 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
   .tbl td[data-label=""]::before, .tbl td:not([data-label])::before { content: none; }
   .tbl td:first-child { font-size: 15px; text-align: left; justify-content: flex-start; padding-bottom: 4px; } .tbl td:first-child::before { content: none; }
   .tbl td:empty { display: none; }
-  .tbl td.acts { justify-content: flex-end; padding-top: 6px; } .tbl td.acts::before { content: none; }
+  .tbl td.acts { justify-content: flex-end; padding-top: 6px; } .tbl td.acts::before { content: none; } .tbl td.acts.wrap { flex-wrap: wrap; white-space: normal; gap: 6px; }
   .tbl td.num, .tbl td.right, .tbl td.nowrap { white-space: normal; }
   .tbl td .input, .tbl td select.input { max-width: 58%; text-align: right; }
   .tbl td:first-child .input { max-width: none; width: 100%; text-align: left; }
@@ -555,7 +555,7 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .chip-ic { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 13%, var(--surface)); color: var(--c); } .chip-ic svg { width: 21px; height: 21px; }
 .chip-ic.blue { --c: var(--blue); } .chip-ic.green { --c: var(--good); } .chip-ic.amber { --c: #B45309; } .chip-ic.violet { --c: #6D4AD1; } .chip-ic.red { --c: var(--bad); }
 .delta { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; font-style: normal; padding: 3px 9px; border-radius: 999px; white-space: nowrap; --c: var(--muted); color: var(--c); background: color-mix(in srgb, var(--c) 13%, var(--surface)); }
-.delta.good { --c: var(--good); } .delta.bad, .delta.late { --c: var(--bad); } .delta.warn { --c: #B45309; } .delta.info { --c: var(--blue); }
+.delta.good { --c: var(--good); } .delta.bad, .delta.late { --c: var(--bad); } .delta.warn { --c: #B45309; } .delta.muted { --c: var(--muted); } .kpi .v.warn-t { color: #B45309; } .delta.info { --c: var(--blue); }
 .kpi { box-shadow: var(--shadow-card); } .kpi .v { font-size: 27px; font-variant-numeric: tabular-nums; }
 .card-head h2, .sec-head h2 { font-size: 18px; } .sec-head h2 .muted { font-weight: 500; }
 .waiting.act a { background: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 2px; } .waiting.act li:last-child a { border-bottom: 0; } .waiting.act a:hover { background: var(--sunken); }

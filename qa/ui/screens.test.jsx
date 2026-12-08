@@ -220,6 +220,7 @@ describe('sample data, clicked through', () => {
     await see('sampleowner', '/work-orders', ['709 Cedar Ridge Ct', 'Trinity Rough-In', 'Date proposed', 'Approved, invoiced', '$4,222.80'])
     await see('sampleowner', '/crews', ['Rough Riders Electric', 'Hill Country Electric', '2 missing', 'Compliant', '$2,168'])
     await see('sampleowner', '/billing', ['Rough-in draw (50%)', 'Lone Star Custom Builders', '$13,699.66', 'Record payment'])
+    await see('sampleowner', '/billing?tab=unbilled', ['Ready to bill now', 'Left to bill, all open jobs', 'Final draw (50%)', 'Next payment'])
     v = await open('sampleowner', '/payables')
     await v.check(['Confirmed, ready to pay', '$3,496.00', 'Signed by Lou Medina', '$1,836.80'])
     await v.tab('Payment runs', ['Run 1', 'ACH · Sample batch 1001', '$5,873.40'])
@@ -771,6 +772,31 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     click(v.container, '30 days'); await waitFor(() => expect(v.container.querySelectorAll('.cash-tbl tbody tr').length).toBe(5)); v.done()
     await see('sched', '/financials?tab=cash', ['Not available'])
   })
+  it('billing schedule: start from a standard one, mark a payment due, make its invoice; the company list and the forecast pick it up', async () => {
+    const [o] = await admin("select id, company_id from profiles where email = 'owner@a.test'")
+    const [job] = await admin(`insert into jobs (company_id, number, name, address, sqft_living, contract_amount) values ('${o.company_id}', 98811, 'Schedule test house', '4 Lark Ln', 2000, 10000) returning id`)
+    try {
+      let v = await open('pm', `/jobs/${job.id}?tab=billing`); await v.check(['Billing schedule', 'No schedule yet', 'Left to bill', '$10,000.00', 'Ready to bill now'])
+      click(v.container, '50% rough-in, 40% trim-out, 10% final'); await shows(v, 'Final payment, after the final inspection')
+      await v.check(['Rough-in complete', '50% of the contract', 'When rough-in is complete', '$5,000.00', '$4,000.00', '$1,000.00', 'Not due yet', 'Scheduled'], ['isn’t on the schedule yet'])
+      click(v.container, 'Mark due'); await shows(v, 'Marked due by the office'); await v.check(['Ready to bill'])
+      click(v.container, 'Make invoice'); await shows(v, 'Draft invoice'); await v.check(['Rough-in complete', 'INV-'])
+      const [m] = await admin(`select count(*)::int as n, count(invoice_id)::int as billed from billing_milestones where job_id = '${job.id}'`); expect([m.n, m.billed]).toEqual([3, 1])
+      const [i] = await admin(`select total::float as total, status from invoices where job_id = '${job.id}'`); expect([i.total, i.status]).toEqual([5000, 'draft'])
+      // add a dated payment by hand
+      click(v.container, 'Add a payment'); const dlg = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+      const inputs = [...dlg.querySelectorAll('input')], selects = [...dlg.querySelectorAll('select')]
+      fireEvent.change(inputs[0], { target: { value: 'Generator pad' } }); fireEvent.change(selects[0], { target: { value: 'amount' } }); fireEvent.change(inputs[1], { target: { value: '750' } }); fireEvent.change(selects[1], { target: { value: 'date' } })
+      click(dlg, 'Save'); await shows(v, 'Pick the date this payment comes due')
+      fireEvent.change(dlg.querySelector('input[type=date]'), { target: { value: '2020-01-15' } }); click(dlg, 'Save'); await shows(v, 'Generator pad'); await v.check(['$750.00', 'Fixed amount', 'more than the contract']); v.done()
+      v = await open('acct', '/billing?tab=unbilled'); await v.check(['Ready to bill now', 'Coming due in 30 days', 'Left to bill, all open jobs', 'Schedule test house', 'Next payment', 'Trim-out complete', '$5,750.00']); v.done()
+      await see('owner', '/', ['Payments come due and not billed'])
+      v = await open('owner', '/financials?tab=cash'); await v.check(['To be billed', 'Count payments on billing schedules not yet invoiced', 'Days from billing to payment', 'Scheduled payments with no date'])
+      const tb = () => v.container.querySelector('.cash-tbl tfoot td:nth-child(4)').textContent; expect(tb()).not.toBe('$0')
+      fireEvent.click(v.container.querySelector('.check input[type=checkbox]')); await waitFor(() => expect(tb()).toBe('$0')); v.done()
+      await see('sched', '/billing?tab=unbilled', ['Not available'])
+    } finally { await admin(`delete from billing_milestones where job_id = '${job.id}'; delete from invoices where job_id = '${job.id}'; delete from jobs where id = '${job.id}'`).catch(() => {}) }
+  }, 60000)
   it('a bill is read from a file into the form for a person to check; nothing is saved by the reading', async () => {
     const [{ n: before }] = await admin('select count(*)::int as n from bills')
     const v = await open('owner', '/financials?tab=bills'); await shows(v, 'Open bills'); click(v.container, 'Add a bill'); await shows(v, 'Read it for me')
