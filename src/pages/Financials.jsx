@@ -52,8 +52,8 @@ function Bills({ data, can, cost, pay, reload, company }) {
   return (
     <>
       <div className="grid4">
-        <div className="kpi"><div className="k">Open bills</div><div className="v">{money2(sum(open))}</div><div className="s">{open.length} to pay</div></div>
-        <div className={`kpi ${late.length ? 'alert' : ''}`}><div className="k">Past due</div><div className="v">{money2(sum(late))}</div><div className="s">{late.length ? `${late.length} bill${late.length > 1 ? 's' : ''}` : 'nothing late'}</div></div>
+        <div className="kpi"><div className="k">Open bills</div><div className="v">{money2(sum(open) - sum(open, 'paid_amount'))}</div><div className="s">{open.length} to pay</div></div>
+        <div className={`kpi ${late.length ? 'alert' : ''}`}><div className="k">Past due</div><div className="v">{money2(sum(late) - sum(late, 'paid_amount'))}</div><div className="s">{late.length ? `${late.length} bill${late.length > 1 ? 's' : ''}` : 'nothing late'}</div></div>
         <div className="kpi"><div className="k">Costs this month</div><div className="v">{money2(sum(thisMonth))}</div><div className="s">bills and receipts dated this month</div></div>
         <div className="kpi"><div className="k">Charged to jobs this month</div><div className="v">{money2(sum(thisMonth.flatMap((b) => b.lines.filter((l) => l.job_id)), 'amount'))}</div></div>
       </div>
@@ -69,7 +69,7 @@ function Bills({ data, can, cost, pay, reload, company }) {
               <tr key={b.id} className="click" onClick={() => setEdit(b)}>
                 <td>{fmtDate(b.bill_date)}</td><td><strong>{b.vendor}</strong>{b.kind === 'receipt' && <span className="small muted"> · receipt</span>}{b.file_path && <span className="small muted"> · file</span>}</td><td>{b.number}</td>
                 <td>{jobs.length ? jobs.map((id) => `J-${job[id]?.number} ${job[id]?.name}`).join('; ') : <span className="muted">Overhead</span>}</td>
-                <td>{b.status === 'paid' ? <Pill color="#16803C">Paid {fmtDate(b.paid_on)}</Pill> : b.status === 'void' ? <Pill>Void</Pill> : b.due_date < today ? <Pill color="#B42318">Due {fmtDate(b.due_date)}</Pill> : <Pill color="#B45309">Due {fmtDate(b.due_date)}</Pill>}</td>
+                <td>{b.status === 'paid' ? <Pill color="#16803C">Paid {fmtDate(b.paid_on)}</Pill> : b.status === 'void' ? <Pill>Void</Pill> : Number(b.paid_amount) > 0 ? <Pill color={b.due_date < today ? '#B42318' : '#B45309'}>Part paid · {money2(b.total - b.paid_amount)} left · due {fmtDate(b.due_date)}</Pill> : b.due_date < today ? <Pill color="#B42318">Due {fmtDate(b.due_date)}</Pill> : <Pill color="#B45309">Due {fmtDate(b.due_date)}</Pill>}</td>
                 <td className="num">{money2(b.total)}</td></tr>) })}</tbody>
           </table></div>)}
       {edit && <BillModal bill={edit} data={data} can={can} cost={cost} pay={pay} company={company} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload() }} onVendor={reload} />}
@@ -83,6 +83,7 @@ function BillModal({ bill, data, can, cost, pay, company, onClose, onDone }) {
   const [f, setF] = useState({ vendor_id: bill.vendor_id || '', number: bill.number || '', bill_date: bill.bill_date || todayISO(), due_date: bill.due_date || '', paid_account_id: bill.paid_account_id || pay[0]?.id || '', notes: bill.notes || '', file_path: bill.file_path || '', file_name: bill.file_name || '' })
   const [lines, setLines] = useState(bill.lines?.length ? bill.lines.map((l) => ({ ...l, job_id: l.job_id || '', amount: String(Number(l.amount)) })) : [blank()])
   const [busy, setBusy] = useState(false), [paying, setPaying] = useState(null), [dirty, setDirty] = useState(false)
+  const parts = useLoad(() => (bill.id ? q(db('bill_payments').select('id, paid_on, amount, account_id, reference').eq('bill_id', bill.id).order('paid_on')) : []), [bill.id]); const left = Number(bill.total || 0) - (bill.status === 'open' ? Number(bill.paid_amount || 0) : 0)
   const set = (k) => (e) => { setF((o) => ({ ...o, [k]: e.target.value })); setDirty(true) }
   const setLine = (i, k, v) => { setLines((all) => all.map((l, n) => (n === i ? { ...l, [k]: v } : l))); setDirty(true) }
   const pickVendor = async (e) => {
@@ -134,12 +135,18 @@ function BillModal({ bill, data, can, cost, pay, company, onClose, onDone }) {
         <div className="row between">{!locked ? <button className="btn small" onClick={() => setLines((all) => [...all, { ...blank(), account_id: all[all.length - 1]?.account_id || '', job_id: all[all.length - 1]?.job_id || '', phase: all[all.length - 1]?.phase || 'other' }])}>{Icon.plus}Add a line</button> : <span />}<strong>Total {money2(total)}</strong></div>
       </div>
       <Field label="Notes"><textarea className="input" rows={2} value={f.notes} onChange={set('notes')} disabled={locked} /></Field>
+      {!isNew && (parts.data || []).length > 0 && <div className="stack gap-s"><strong className="small">Part payments · {money2(bill.status === 'paid' ? (parts.data || []).reduce((n, x) => n + Number(x.amount), 0) : bill.paid_amount)} paid{bill.status === 'open' ? `, ${money2(left)} left` : ' before it was paid off'}</strong>
+        <ul className="rows">{parts.data.map((x) => <li key={x.id}><span className="row between" style={{ padding: '4px 0', gap: 8 }}><span>{fmtDate(x.paid_on)} · {money2(x.amount)} · {pay.find((a) => a.id === x.account_id)?.name || 'account'}{x.reference ? ` · ${x.reference}` : ''}</span>
+          {can && bill.status === 'open' && <button className="link-btn" disabled={busy} onClick={() => run(() => rpc('bill_part_undo', { p_payment: x.id }), 'Part payment taken back')}>Take back</button>}</span></li>)}</ul></div>}
       {can && !isNew && bill.status !== 'void' && <div className="row" style={{ flexWrap: 'wrap', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-        {bill.status === 'open' && !paying && <button className="btn good" disabled={busy || dirty} title={dirty ? 'Save your changes first' : ''} onClick={() => setPaying({ on: todayISO(), account: pay[0]?.id || '', ref: '' })}>Mark paid</button>}
+        {bill.status === 'open' && !paying && <button className="btn good" disabled={busy || dirty} title={dirty ? 'Save your changes first' : ''} onClick={() => setPaying({ on: todayISO(), account: pay[0]?.id || '', ref: '', amount: String(left) })}>{Number(bill.paid_amount) > 0 ? `Pay the ${money2(left)} left, or part of it` : 'Mark paid, or pay part'}</button>}
         {paying && <><input className="input" style={{ width: 150 }} type="date" aria-label="Paid on" value={paying.on} onChange={(e) => setPaying({ ...paying, on: e.target.value })} />
           <select className="input" style={{ width: 190 }} aria-label="Paid from" value={paying.account} onChange={(e) => setPaying({ ...paying, account: e.target.value })}>{pay.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
           <input className="input" style={{ width: 150 }} aria-label="Check or reference" placeholder="Check no." value={paying.ref} onChange={(e) => setPaying({ ...paying, ref: e.target.value })} />
-          <button className="btn good" disabled={busy || !paying.on || !paying.account} onClick={() => run(() => rpc('bill_pay', { p_id: bill.id, p_on: paying.on, p_account: paying.account, p_reference: paying.ref }), 'Bill paid')}>Record the payment</button></>}
+          <input className="input num" style={{ width: 120 }} inputMode="decimal" aria-label="Amount paid" value={paying.amount} onChange={(e) => setPaying({ ...paying, amount: e.target.value })} />
+          <button className="btn good" disabled={busy || !paying.on || !paying.account || !(Number(paying.amount) > 0) || Math.round(Number(paying.amount) * 100) > Math.round(left * 100)} onClick={() => (Math.round(Number(paying.amount) * 100) < Math.round(left * 100)
+            ? run(() => rpc('bill_pay_part', { p_id: bill.id, p_on: paying.on, p_amount: Number(paying.amount), p_account: paying.account, p_reference: paying.ref }), `Part payment recorded. ${money2(left - Number(paying.amount))} is left on the bill.`)
+            : run(() => rpc('bill_pay', { p_id: bill.id, p_on: paying.on, p_account: paying.account, p_reference: paying.ref }), 'Bill paid'))}>{Math.round(Number(paying.amount) * 100) < Math.round(left * 100) ? 'Record the part payment' : 'Record the payment'}</button></>}
         {bill.status === 'paid' && bill.kind === 'bill' && <button className="btn" disabled={busy} onClick={() => run(() => rpc('bill_undo', { p_id: bill.id, p_void: false }), 'Back to open')}>Undo the payment</button>}
         <button className="btn ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: 'Void this?', message: 'It will count for nothing and its costs come off the jobs. Use this for something entered by mistake.', confirmLabel: 'Void', danger: true })) run(() => rpc('bill_undo', { p_id: bill.id, p_void: true }), 'Voided') }}>Void</button>
         {bill.lines?.some((l) => l.job_id) && <Link className="small" to={`/jobs/${bill.lines.find((l) => l.job_id).job_id}?tab=costs`}>See it on the job’s costs</Link>}

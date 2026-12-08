@@ -568,6 +568,22 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await admin("update invoices set status = 'draft', paid_amount = 0, paid_on = null where id = $1", [inv.id]); await admin('delete from invoices where id = $1', [inv.id])
     await admin('delete from bank_txns'); await admin('delete from bills'); await admin("delete from vendors where name = 'Elliott Electric Supply'")
   })
+  it('a bill paid in part stays open for the rest, and the part can be taken back', async () => {
+    const one = async (sql, a) => (await admin(sql, a))[0]
+    const { co } = await one("select company_id as co from profiles where email = 'owner@a.test'")
+    await admin("insert into vendors (company_id, name) values ($1, 'Elliott Electric Supply')", [co])
+    await admin("insert into bills (company_id, vendor_id, number, bill_date, due_date, total) select $1, v.id, 'PP9', '2026-11-20', '2026-12-20', 1000 from vendors v where v.company_id = $1 and v.name = 'Elliott Electric Supply'", [co])
+    await admin("insert into bill_lines (company_id, bill_id, account_id, amount) select b.company_id, b.id, (select id from fin_accounts where company_id = b.company_id and sys = 'materials'), b.total from bills b where b.number = 'PP9'")
+    let v = await open('owner', '/financials'); await shows(v, 'PP9'); fireEvent.click([...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('PP9')))
+    let d = await dialog(); click(d, 'Mark paid, or pay part'); const amt = await waitFor(() => { const i = d.querySelector('input[aria-label="Amount paid"]'); if (!i) throw new Error('no amount'); return i })
+    expect(amt.value).toBe('1000'); expect(d.textContent).toContain('Record the payment'); fireEvent.change(amt, { target: { value: '400' } }); await waitFor(() => expect(d.textContent).toContain('Record the part payment')); click(d, 'Record the part payment')
+    await shows(v, 'Part paid · $600.00 left'); await v.check(['$600.00'])
+    expect(await one("select status, paid_amount::float as paid from bills where number = 'PP9'")).toEqual({ status: 'open', paid: 400 })
+    fireEvent.click([...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('PP9'))); d = await dialog()
+    await waitFor(() => expect(d.textContent).toContain('Part payments · $400.00 paid, $600.00 left')); expect(d.textContent).toContain('Pay the $600.00 left, or part of it'); click(d, 'Take back')
+    await waitFor(async () => expect((await one("select paid_amount::float as paid from bills where number = 'PP9'")).paid).toBe(0)); v.done(); cleanup()
+    await admin('delete from bills'); await admin("delete from vendors where name = 'Elliott Electric Supply'")
+  })
   it('profit and loss: the company and a job, a figure opens to its documents; an account reconciles to its statement', async () => {
     const one = async (sql, a) => (await admin(sql, a))[0]
     const { co } = await one("select company_id as co from profiles where email = 'owner@a.test'")

@@ -9,7 +9,7 @@ import { fmtDate, money2 } from '../lib/format'
 import { parseCsv, parseStatement } from '../lib/bankParse'
 
 const TYPES = { cogs: 'Job cost', expense: 'Overhead expense', income: 'Income', equity: 'Owner’s equity and draws', liability: 'Loans and other liabilities', asset: 'Other assets', bank: 'Transfer to or from a bank account', credit_card: 'Card payment or transfer' }
-const KIND = { bill: 'Bill', invoice: 'Customer invoice', run: 'Crew payment run', crew_invoice: 'Crew invoice', fee: 'Inspection fee' }
+const KIND = { bill_part: 'Part payment on a bill', bill: 'Bill', invoice: 'Customer invoice', run: 'Crew payment run', crew_invoice: 'Crew invoice', fee: 'Inspection fee' }
 const COLS = [['date', 'Date'], ['description', 'Description'], ['amount', 'Amount (one signed column)'], ['debit', 'Money out column'], ['credit', 'Money in column'], ['check_no', 'Check number']]
 
 export function Bank() {
