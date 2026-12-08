@@ -508,3 +508,34 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 /* the crew schedule on an iPad: a whole week across without sliding */
 @media (min-width: 701px) and (max-width: 1200px) { .sb { --lab: 150px; --col: 92px; } .sb-lab { font-size: 12.5px; } }
 @media (min-width: 701px) and (max-width: 900px) { .sb { --lab: 124px; --col: 76px; } .sb-lab { padding-left: 22px; padding-right: 6px; } .sb-lab > i { left: 7px; } .sb-bar { margin: 5px 3px; padding: 4px 6px; } }
+/* ---------- the frame: search everything, who is signed in, and a menu that folds ---------- */
+.gsearch { position: relative; flex: 1 1 320px; max-width: 560px; min-width: 0; } .gsearch-btn { display: none; }
+.gsearch-box { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 10px; background: var(--surface); height: 40px; color: var(--muted); }
+.gsearch-box:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+.gsearch-box svg { width: 17px; height: 17px; flex: none; } .gsearch-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; }
+.gsearch-box kbd { font: 600 11px var(--f-body, inherit); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; background: var(--sunken); white-space: nowrap; }
+.gsearch-pop { left: 0; right: 0; top: 46px; width: auto; max-width: none; max-height: 70vh; overflow-y: auto; } .gsearch-pop .item { display: flex; align-items: baseline; gap: 10px; } .gsearch-pop .item.at { background: var(--sunken); } .gsearch-pop .pill { flex: none; }
+.icon-btn.who { width: auto; gap: 8px; padding: 4px 8px; border-radius: 10px; } .who-text { display: grid; text-align: left; line-height: 1.2; font-size: 13.5px; } .who-text small { color: var(--muted); font-size: 12px; font-weight: 500; }
+.rail-fold { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--rail-ink); opacity: .75; cursor: pointer; font: inherit; font-size: 13px; }
+.rail-fold:hover { background: var(--rail-active); opacity: 1; color: #fff; } .rail-fold svg { width: 18px; height: 18px; }
+@media (max-width: 700px) {
+  .rail-fold, .who-text, .gsearch-box kbd { display: none; } .gsearch { flex: 0 0 auto; position: static; } .gsearch-btn { display: inline-flex; } .gsearch-box { display: none; }
+  .gsearch.on .gsearch-btn { display: none; } .gsearch.on { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; padding: 6px 10px; background: var(--surface); max-width: none; } .gsearch.on .gsearch-box { display: flex; flex: 1; height: 44px; } .gsearch.on .gsearch-box input { font-size: 16px; }
+  .gsearch-pop { top: 100%; left: 8px; right: 8px; }
+}
+@media (pointer: coarse) { .gsearch-box { height: 44px; } .gsearch-box input { font-size: 16px; } .gsearch-box kbd { display: none; } }
+/* folded to icons by choice on a wide screen */
+@media (min-width: 1201px) {
+  .shell.rail-slim { grid-template-columns: 78px minmax(0, 1fr); }
+  .shell.rail-slim .rail { padding: 12px 6px; } .shell.rail-slim .rail .brand { padding: 2px 0 10px; display: grid; justify-items: center; } .shell.rail-slim .rail .brand .wordmark span, .shell.rail-slim .rail .co, .shell.rail-slim .rail .sect, .shell.rail-slim .rail-fold span { display: none; }
+  .shell.rail-slim .rail a { flex-direction: column; gap: 3px; padding: 8px 2px; font-size: 10.5px; line-height: 1.15; text-align: center; min-height: 52px; justify-content: center; } .shell.rail-slim .rail a svg { width: 22px; height: 22px; } .shell.rail-slim .rail-fold { justify-content: center; }
+}
+/* opened to full names by choice on an iPad */
+@media (min-width: 701px) and (max-width: 1200px) {
+  .rail-fold { justify-content: center; } .rail-fold span { display: none; } .who-text small { display: none; }
+  .shell.rail-wide { grid-template-columns: 200px minmax(0, 1fr); }
+  .shell.rail-wide .rail { padding: 14px 8px; } .shell.rail-wide .rail .brand { display: block; padding: 4px 10px 12px; } .shell.rail-wide .rail .brand .wordmark span, .shell.rail-wide .rail .sect { display: revert; } .shell.rail-wide .rail .co { display: block; }
+  .shell.rail-wide .rail a { flex-direction: row; gap: 10px; padding: 10px; font-size: 14.5px; text-align: left; min-height: 44px; justify-content: flex-start; } .shell.rail-wide .rail a svg { width: 19px; height: 19px; }
+  .shell.rail-wide .rail-fold { justify-content: flex-start; } .shell.rail-wide .rail-fold span { display: inline; } .shell.rail-wide .topbar-brand { display: none; }
+}
+@media (min-width: 701px) and (max-width: 900px) { .who-text { display: none; } }

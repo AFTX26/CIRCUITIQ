@@ -39,6 +39,8 @@ class Query {
   eq(c, v) { this.w.push(`${id(c)} = ${this.arg(v)}`); return this }
   neq(c, v) { this.w.push(`${id(c)} <> ${this.arg(v)}`); return this }
   gte(c, v) { this.w.push(`${id(c)} >= ${this.arg(v)}`); return this }
+  ilike(c, v) { this.w.push(`${id(c)} ilike ${this.arg(v)}`); return this }
+  or(expr) { this.w.push('(' + expr.split(',').map((part) => { const [c, op, ...rest] = part.split('.'); if (op !== 'ilike') throw new Error(`or(): ${op} is not handled by the test stand-in`); return `${id(c)} ilike ${this.arg(rest.join('.'))}` }).join(' or ') + ')'); return this }
   lte(c, v) { this.w.push(`${id(c)} <= ${this.arg(v)}`); return this }
   in(c, list) { this.w.push(`${id(c)}::text = any(${this.arg(list.map(String))}::text[])`); return this }
   is(c, v) { this.w.push(`${id(c)} is ${v === null ? 'null' : v ? 'true' : 'false'}`); return this }

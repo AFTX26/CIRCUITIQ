@@ -711,6 +711,23 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await admin('delete from wo_links'); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [ID.wo, me.status, me.s, me.e])
     await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4, target_start = $5, target_end = $6 where id = $1', [o.id, o.status, o.s, o.e, o.ts, o.te])
   })
+  it('the top bar finds jobs, customers and work orders, shows who is signed in, and the menu folds', async () => {
+    const v = await open('owner', '/jobs'); await shows(v, 'Every house and project')
+    expect(v.container.querySelector('.who-text').textContent).toContain('Owner')
+    const box = v.container.querySelector('.gsearch input'); fireEvent.focus(box); fireEvent.change(box, { target: { value: 'Sage (Meadow)' } })   // brackets and commas in what's typed can't break the lookup
+    await waitFor(() => expect(v.container.querySelector('.gsearch-pop')?.textContent || '').toContain('Lot 14 Sage Meadow'), { timeout: 5000 })
+    const pop = v.container.querySelector('.gsearch-pop'); expect(pop.textContent).toContain('Job'); expect(pop.textContent).toContain('Work order'); expect(pop.textContent).toContain('Estimate')
+    fireEvent.change(box, { target: { value: 'bluebonnet' } }); await waitFor(() => expect(v.container.querySelector('.gsearch-pop')?.textContent || '').toContain('CustomerBluebonnet Homes'), { timeout: 5000 })
+    fireEvent.keyDown(box, { key: 'Enter' }); await shows(v, 'Contacts')   // Enter opens the first match, the customer
+    fireEvent.change(v.container.querySelector('.gsearch input'), { target: { value: 'zzqq' } }); await waitFor(() => expect(v.container.querySelector('.gsearch-pop')?.textContent || '').toContain('Nothing matches'), { timeout: 5000 })
+    const shell = v.container.querySelector('.shell'); fireEvent.click(v.container.querySelector('.rail-fold')); expect(shell.className).toMatch(/rail-(slim|wide)/); const first = shell.className
+    fireEvent.click(v.container.querySelector('.rail-fold')); expect(shell.className).not.toBe(first); v.done()
+  })
+  it('search only offers what the role can open', async () => {
+    const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
+    expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up
+    fireEvent.change(box, { target: { value: 'ro' } }); await new Promise((r) => setTimeout(r, 700)); expect(e.container.querySelector('.gsearch-pop')?.textContent || '').not.toContain('Work order'); e.done()
+  })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')
     click(v.container, 'Add an individual'); const d = await dialog()

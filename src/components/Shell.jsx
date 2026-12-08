@@ -38,6 +38,60 @@ function useOutside(ref, close) {
   }, [ref, close])
 }
 
+// Find anything from the top bar: jobs, customers, leads, estimates and work orders this person may open. Ctrl or ⌘ K jumps to it.
+const esc = (t) => t.replace(/[,()%*\\]/g, ' ').replace(/\s+/g, ' ').trim()
+function Search({ can }) {
+  const [term, setTerm] = useState(''); const [hits, setHits] = useState(null); const [open, setOpen] = useState(false); const [at, setAt] = useState(0)
+  const ref = useRef(null); const input = useRef(null); const nav = useNavigate()
+  useOutside(ref, () => setOpen(false))
+  useEffect(() => {
+    const on = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setOpen(true); input.current?.focus() } }
+    window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on)
+  }, [])
+  useEffect(() => {
+    const t = esc(term); if (t.length < 2) { setHits(null); return undefined }
+    let live = true
+    const timer = setTimeout(async () => {
+      const like = `%${t}%`; const any = (...cols) => cols.map((c) => `${c}.ilike.${like}`).join(',')
+      const run = (ok, query, map) => (ok ? q(query).then((rows) => rows.map(map)).catch(() => []) : Promise.resolve([]))
+      const out = (await Promise.all([
+        run(can('/jobs'), db('jobs').select('id, number, name, address, city').or(any('name', 'address', 'lot', 'subdivision')).limit(6), (r) => ({ to: `/jobs/${r.id}`, kind: 'Job', label: `J-${r.number} ${r.name}`, sub: [r.address, r.city].filter(Boolean).join(', ') })),
+        run(can('/customers'), db('customers').select('id, name, kind').ilike('name', like).limit(5), (r) => ({ to: `/customers/${r.id}`, kind: 'Customer', label: r.name, sub: r.kind })),
+        run(can('/leads'), db('leads').select('id, title, address, city').is('closed_at', null).or(any('title', 'address')).limit(5), (r) => ({ to: `/leads/${r.id}`, kind: 'Lead', label: r.title, sub: [r.address, r.city].filter(Boolean).join(', ') })),
+        run(can('/estimates'), db('estimates').select('id, name, version, status').ilike('name', like).order('created_at', { ascending: false }).limit(5), (r) => ({ to: `/estimates/${r.id}`, kind: 'Estimate', label: `${r.name} v${r.version}`, sub: r.status })),
+        run(can('/work-orders'), db('work_orders').select('id, number, phase, job_name, address').or(any('job_name', 'address', 'builder_name')).order('created_at', { ascending: false }).limit(6), (r) => ({ to: `/work-orders/${r.id}`, kind: 'Work order', label: `WO-${r.number} ${r.job_name || ''}`, sub: [r.phase, r.address].filter(Boolean).join(' · ') })),
+      ])).flat()
+      if (live) { setHits(out); setAt(0) }
+    }, 220)
+    return () => { live = false; clearTimeout(timer) }
+  }, [term])   // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (h) => { setOpen(false); setTerm(''); input.current?.blur(); nav(h.to) }
+  const key = (e) => {
+    if (e.key === 'Escape') { setOpen(false); input.current?.blur() }
+    if (!hits?.length) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => (i + 1) % hits.length) }
+    if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => (i - 1 + hits.length) % hits.length) }
+    if (e.key === 'Enter') { e.preventDefault(); go(hits[at]) }
+  }
+  return (
+    <div className={`gsearch ${open ? 'on' : ''}`} ref={ref} role="search">
+      <button type="button" className="icon-btn gsearch-btn" aria-label="Search" onClick={() => { setOpen(true); setTimeout(() => input.current?.focus(), 0) }}>{Icon.search}</button>
+      <label className="gsearch-box">{Icon.search}
+        <input ref={input} value={term} placeholder="Search jobs, customers, work orders…" aria-label="Search everything" onFocus={() => setOpen(true)} onChange={(e) => { setTerm(e.target.value); setOpen(true) }} onKeyDown={key} />
+        <kbd>Ctrl K</kbd>
+      </label>
+      {open && hits && (
+        <div className="pop gsearch-pop" style={{ color: 'var(--ink)' }}>
+          {!hits.length && <p className="muted" style={{ padding: 14, margin: 0 }}>Nothing matches “{term.trim()}”.</p>}
+          {hits.map((h, i) => (
+            <a key={h.to} href={h.to} className={`item ${i === at ? 'at' : ''}`} onMouseEnter={() => setAt(i)} onClick={(e) => { e.preventDefault(); go(h) }}>
+              <span className="pill">{h.kind}</span><span className="grow"><strong>{h.label}</strong>{h.sub && <span className="small muted"> · {h.sub}</span>}</span>
+            </a>))}
+        </div>)}
+    </div>
+  )
+}
+
 function Bell() {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
@@ -97,7 +151,8 @@ function Account() {
   }
   return (
     <div style={{ position: 'relative' }} ref={ref}>
-      <button className="icon-btn" aria-label="Account" onClick={() => setOpen((o) => !o)}>{Icon.account}</button>
+      <button className="icon-btn who" aria-label="Account" onClick={() => setOpen((o) => !o)}>{Icon.account}
+        <span className="who-text"><strong>{s.profile?.full_name || s.user?.email}</strong><small>{ROLES[s.role]}</small></span></button>
       {open && (
         <div className="pop" style={{ width: 250, color: 'var(--ink)' }}>
           <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}><strong>{s.profile?.full_name || s.user?.email}</strong><div className="small muted">{ROLES[s.role]}</div><div className="small faint">{s.user?.email}</div></div>
@@ -116,6 +171,9 @@ export function OfficeShell({ children }) {
   const [open, setOpen] = useState(false)
   const loc = useLocation()
   useEffect(() => { setOpen(false) }, [loc.pathname])
+  // iPad and desktop: the menu can be folded to icons or opened to full names; the choice is remembered on this device
+  const [fold, setFold] = useState(() => { try { return localStorage.getItem('ciq-rail') || '' } catch { return '' } })
+  const flip = () => { const wide = !!window.matchMedia?.('(min-width: 1201px)')?.matches; const now = fold ? (fold === 'slim' ? 'wide' : 'slim') : (wide ? 'slim' : 'wide'); setFold(now); try { localStorage.setItem('ciq-rail', now) } catch { /* storage off */ } }
   const items = NAV.filter((n) => n[0] === 'sect' || n[3].includes(s.role))
   // drop section labels with nothing under them
   const shown = items.filter((n, i) => n[0] !== 'sect' || (items[i + 1] && items[i + 1][0] !== 'sect'))
@@ -123,17 +181,19 @@ export function OfficeShell({ children }) {
   const quick = ['/', '/jobs', '/work-orders', '/leads', '/customers', '/estimates'].map((to) => items.find((n) => n[0] === to)).filter(Boolean).slice(0, 4)
   const short = { '/': 'Home', '/work-orders': 'Work' }
   return (
-    <div className="shell">
+    <div className={`shell ${fold ? `rail-${fold}` : ''}`}>
       {open && <div className="rail-scrim" onClick={() => setOpen(false)} />}
       <nav className={`rail ${open ? 'open' : ''}`} aria-label="Main">
         <div className="brand"><Wordmark name={APP_SHORT} /><div className="co">{s.company?.name}</div></div>
         {shown.map((n, i) => n[0] === 'sect' ? <div className="sect" key={`s${i}`}>{n[1]}</div>
           : <NavLink key={n[0]} to={n[0]} end={n[0] === '/'}>{n[2]}{n[1]}</NavLink>)}
+        <button type="button" className="rail-fold" onClick={flip} aria-label="Fold or open the menu">{Icon.menu}<span>Fold menu</span></button>
       </nav>
       <div className="main">
         <header className="topbar">
           <button className="icon-btn menu-btn" aria-label="Menu" onClick={() => setOpen(true)}>{Icon.menu}</button>
           <Link to="/" className="topbar-brand" aria-label="Dashboard"><Wordmark size={22} name={APP_SHORT} /></Link>
+          <Search can={(to) => items.some((n) => n[0] === to)} />
           <div className="grow" />
           <Bell /><Account />
         </header>
