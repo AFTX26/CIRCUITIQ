@@ -608,3 +608,4 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .pay-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--good) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--good) 30%, var(--surface)); margin: 12px 0; }
 .pay-hero > div { display: grid; gap: 2px; } .pay-hero b { font-size: 32px; font-variant-numeric: tabular-nums; line-height: 1.1; } .pay-hero.todo { background: color-mix(in srgb, #D97706 12%, var(--surface)); border-color: color-mix(in srgb, #D97706 35%, var(--surface)); }
 .clock-off .btn.big { width: auto; flex: none; padding-left: 22px; padding-right: 22px; } .clock-off .grow { min-width: 0; }
+.tile.stat.fin.row-tile { flex-direction: row; } .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 46ch; }

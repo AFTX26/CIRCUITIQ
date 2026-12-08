@@ -755,6 +755,14 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('sched', `/jobs/${ID.job}`, ['Project lifecycle', 'Create work order'], ['Contract amount', 'Margin so far', 'Bill customer', 'Log cost'])
     await see('est', `/jobs/${ID.job}`, ['Project lifecycle'], ['Margin so far', 'Create work order', 'Bill customer'])
   })
+  it('company-wide change orders and inspections, by role', async () => {
+    const v = await open('owner', '/change-orders'); await v.check(['Change Orders', 'Pending', 'Approved this month', 'Out for signature', 'Average approval', 'All ('])
+    const row = v.container.querySelector('.tbl tr.click'); if (row) { expect(row.textContent).toMatch(/CO-\d/); await v.check(['Change order value by job']) } v.done()
+    await see('sched', '/change-orders', ['Not available']); await see('est', '/change-orders', ['Change Orders', 'Pending'])
+    const i = await open('owner', '/inspections'); await i.check(['Inspections', 'Scheduled', 'Awaiting result', 'Corrective actions', 'First-pass rate', 'Deficiencies (', 'Completed ('])
+    click(i.container, 'All ('); await waitFor(() => expect(i.container.querySelector('.tabs button.on').textContent).toMatch(/^All/)); i.done()
+    await see('sched', '/inspections', ['Inspections', 'First-pass rate'])
+  })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up
