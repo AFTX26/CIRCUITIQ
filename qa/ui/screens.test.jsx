@@ -842,6 +842,21 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0; await admin(`delete from time_entries where employee_id = '${e.id}' and note = 'payroll-test'`) }
     const sc = await open('sched', '/time'); await shows(sc, 'Schedule'); expect(sc.container.textContent).not.toContain('Hours for pay'); sc.done()
   }, 60000)
+  it('licenses, insurance and permits: add a company item, see it with crews and permits, and the dashboard counts what is due', async () => {
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    try {
+      const v = await open('acct', '/renewals'); await v.check(['Licenses, insurance and permits', 'Expired', 'Due in 30 days', 'Due in 31 to 90 days', 'Add a company item'])
+      click(v.container, 'Add a company item'); const dlg = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+      fireEvent.change(dlg.querySelector('input'), { target: { value: 'Renewal test license' } }); click(dlg, 'Save'); await new Promise((r) => setTimeout(r, 200)); expect(document.querySelector('[role=dialog]')).toBeTruthy()   // no date: not saved
+      const soon = new Date(Date.now() + 5 * 864e5).toLocaleDateString('en-CA'); fireEvent.change(dlg.querySelector('input[type=date]'), { target: { value: soon } }); click(dlg, 'Save')
+      await shows(v, 'Renewal test license'); await v.check(['days left', 'License', 'Edit', 'Remove'])
+      await v.tab('Company', ['Renewal test license']); await v.tab('Permits', [], ['Renewal test license']); v.done()
+      await see('sched', '/renewals', ['Licenses, insurance and permits', 'Renewal test license'], ['Add a company item', 'Remove'])
+      await see('owner', '/', ['Licenses, insurance or permits expired or due in 30 days'])
+      await see('est', '/renewals', ['Not available'], ['Licenses, insurance and permits'])
+      const jv = await open('pm', `/jobs/${ID.job}?tab=permits`); await jv.check(['Permits']); click(jv.container, 'Add'); await shows(jv, 'shows under Licenses and permits'); jv.done()
+    } finally { await admin(`delete from company_renewals where company_id = '${o.company_id}' and name = 'Renewal test license'`) }
+  }, 60000)
   it('year end: the 1099 worksheet, the trial balance, and one workbook for the accountant', async () => {
     const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
     try {

@@ -10,6 +10,7 @@ import { OfficeShell, PortalShell } from './components/Shell'
 import { Intelligence } from './pages/Intelligence'
 import { MasterSchedule } from './pages/MasterSchedule'
 import { ChangeOrdersAll, InspectionsAll } from './pages/Overviews'
+import { Renewals } from './pages/Renewals'
 import { BrandHead, Icon } from './components/ui'
 import { AuthPage, Welcome, ResetPassword } from './pages/Auth'
 
@@ -101,6 +102,7 @@ function OfficeApp() {
           <Route path="/ask" element={<Intelligence />} />
           <Route path="/change-orders" element={<Only roles={['owner', 'estimator', 'pm', 'accounting']}><ChangeOrdersAll /></Only>} />
           <Route path="/inspections" element={<InspectionsAll />} />
+          <Route path="/renewals" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Renewals /></Only>} />
           <Route path="/schedule" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><MasterSchedule /></Only>} />
           <Route path="/crews" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Crews /></Only>} />
           <Route path="/crews/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={CrewDetail} /></Only>} />
