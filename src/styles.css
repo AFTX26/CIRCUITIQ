@@ -613,3 +613,6 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 /* ---------- cash flow forecast ---------- */
 .field-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; } .risk { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; } .cash-tbl td.bad b { color: var(--bad); }
 .risk.sug { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.jobs-wos { min-width: 230px; } .jobs-wos > div + div { margin-top: 6px; }
+.jobs-name { min-width: 220px; }
+@media (max-width: 700px) { .tbl td.jobs-name { display: block; min-width: 0; } .tbl td.jobs-name > div { display: block; text-align: left; } }

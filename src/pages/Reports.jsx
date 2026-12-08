@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { rpc, useLoad } from '../lib/db'
 import { Loading } from '../components/forms'
-import { Empty, Modal } from '../components/ui'
+import { Empty, Icon, Modal, useToast } from '../components/ui'
+import { useSession } from '../lib/session'
 import { fmtDate, money2, todayISO } from '../lib/format'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -21,6 +22,25 @@ const SRC = { invoice: 'Customer invoice', crew_invoice: 'Crew invoice', fee: 'I
 const total = (l) => l.reduce((n, a) => n + Number(a.amount), 0)
 const pct = (n, of) => (of ? `${Math.round((n / of) * 1000) / 10}%` : '')
 
+// Export a report as a PDF or an Excel workbook. `build` returns the report description when asked, so nothing is prepared until someone clicks.
+export function ExportButtons({ build, reports }) {
+  const toast = useToast(); const s = useSession(); const [busy, setBusy] = useState(''); const [which, setWhich] = useState(0)
+  const list = reports || [['', build]]
+  const go = async (kind) => {
+    setBusy(kind)
+    try { const { reportPdf, reportXlsx } = await import('../lib/reportExport'); const r = { company: s.company?.name || '', ...list[which][1]() }; await (kind === 'pdf' ? reportPdf(r) : reportXlsx(r)); toast(`${r.title} saved as ${kind === 'pdf' ? 'a PDF' : 'an Excel workbook'}`) }
+    catch (e) { toast(`The report couldn’t be made: ${e.message}`, 'bad') }
+    setBusy('')
+  }
+  return (
+    <span className="row export-btns" style={{ gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+      {list.length > 1 && <select className="input" style={{ width: 210 }} aria-label="Report to export" value={which} onChange={(e) => setWhich(Number(e.target.value))}>{list.map(([label], i) => <option key={label} value={i}>{label}</option>)}</select>}
+      <button type="button" className="btn small" disabled={!!busy} onClick={() => go('pdf')}>{Icon.file}{busy === 'pdf' ? 'Making…' : 'Export PDF'}</button>
+      <button type="button" className="btn small" disabled={!!busy} onClick={() => go('xlsx')}>{Icon.chart}{busy === 'xlsx' ? 'Making…' : 'Export Excel'}</button>
+    </span>
+  )
+}
+
 export function Reports() {
   const [sp, setSp] = useSearchParams(); const P = periods()
   const period = sp.get('period') || 'year', job = sp.get('job') || ''
@@ -32,6 +52,13 @@ export function Reports() {
   if (error) return <Loading error={error} />
   const inc = data.accounts.filter((a) => a.type === 'income'), cogs = data.accounts.filter((a) => a.type === 'cogs'), exp = data.accounts.filter((a) => a.type === 'expense')
   const tInc = total(inc), tCogs = total(cogs), tExp = total(exp), gross = tInc - tCogs, net = gross - tExp
+  const span = period === 'all' ? 'All dates' : `${fmtDate(from)} through ${fmtDate(to)}`, jobName = job ? (() => { const j = data.job_list.find((x) => x.id === job); return j ? `J-${j.number} ${j.name}` : 'One job' })() : ''
+  const share = (v) => (tInc ? Number(v) / tInc : '')
+  const plReport = () => { const sec = (title, list, sum) => [{ kind: 'section', cells: [title, '', ''] }, ...list.map((a) => ({ kind: 'row', cells: [`${a.code} ${a.name}`, Number(a.amount), share(a.amount)] })), { kind: 'total', cells: [`Total ${title.toLowerCase()}`, sum, share(sum)] }, { kind: 'gap' }]
+    return { title: job ? 'Profit and Loss by Job' : 'Profit and Loss', subtitle: [jobName, span].filter(Boolean).join(' · '), columns: [{ label: 'Account', width: 3.4 }, { label: 'Amount', num: true }, { label: '% of income', num: true, pct: true, width: 0.8 }],
+      rows: [...sec('Income', inc, tInc), ...sec('Job costs', cogs, tCogs), { kind: job ? 'grand' : 'total', cells: ['Gross profit', gross, share(gross)] }, ...(job ? [] : [{ kind: 'gap' }, ...sec('Overhead', exp, tExp), { kind: 'grand', cells: ['Net profit', net, share(net)] }])] } }
+  const byJobReport = () => { const rows = data.jobs.map((j) => { const i = Number(j.income || 0), c = Number(j.cost || 0); return { kind: 'row', indent: 0, cells: [`J-${j.number} ${j.name}`, j.customer || '', i, c, i - c, i ? (i - c) / i : ''] } }); const ti = rows.reduce((t, r) => t + r.cells[2], 0), tc = rows.reduce((t, r) => t + r.cells[3], 0)
+    return { title: 'Profit by Job', subtitle: span, columns: [{ label: 'Job', width: 2.6 }, { label: 'Customer', width: 2 }, { label: 'Income', num: true }, { label: 'Job costs', num: true }, { label: 'Gross profit', num: true }, { label: 'Margin', num: true, pct: true, width: 0.7 }], rows: [...rows, { kind: 'grand', cells: ['Total', '', ti, tc, ti - tc, ti ? (ti - tc) / ti : ''] }] } }
   const section = (title, list, sum) => (<>
     <tr className="pl-head"><th colSpan={3}>{title}</th></tr>
     {list.map((a) => <tr key={a.id} className="click" onClick={() => setOpen(a)}><td>{a.code} {a.name}</td><td className="num">{money2(a.amount)}</td><td className="num muted">{pct(a.amount, tInc)}</td></tr>)}
@@ -46,6 +73,7 @@ export function Reports() {
         {period === 'custom' && <><input className="input" style={{ width: 160 }} type="date" aria-label="From" value={from} onChange={(e) => set({ from: e.target.value })} /><input className="input" style={{ width: 160 }} type="date" aria-label="To" value={to} onChange={(e) => set({ to: e.target.value })} /></>}
         <select className="input" style={{ width: 300 }} aria-label="Job" value={job} onChange={(e) => set({ job: e.target.value })}><option value="">The whole company</option>{data.job_list.map((j) => <option key={j.id} value={j.id}>J-{j.number} {j.name}</option>)}</select>
         <span className="small muted">{period === 'all' ? 'Everything on the books' : `${fmtDate(from)} to ${fmtDate(to)}`}</span>
+        <ExportButtons reports={job ? [['Profit and loss for this job', plReport]] : [['Profit and loss', plReport], ['Profit by job', byJobReport]]} />
       </div>
       <div className="grid4">
         <div className="kpi"><div className="k">Income</div><div className="v">{money2(tInc)}</div><div className="s">invoiced in the period</div></div>
@@ -117,6 +145,13 @@ export function BalanceSheet() {
     {extra}
     <tr className="pl-sum"><td>Total {title.toLowerCase()}</td><td className="num">{money2(sum)}</td></tr>
   </>)
+  const bsReport = () => { const sec = (title, list, extra, sum) => [{ kind: 'section', cells: [title, ''] }, ...list.map((x) => ({ kind: 'row', cells: [`${x.code} ${x.name}`, Number(x.balance)] })), ...extra, { kind: 'total', cells: [`Total ${title.toLowerCase()}`, sum] }, { kind: 'gap' }]
+    return { title: 'Balance Sheet', subtitle: `As of ${fmtDate(asof)}`, columns: [{ label: 'Account', width: 3.6 }, { label: fmtDate(asof), num: true }],
+      rows: [...sec('Assets', assets, [], tA), ...sec('Liabilities', liab, [], tL), ...sec('Equity', eq, [{ kind: 'row', cells: ['Profit from earlier years', Number(data.prior_earnings)] }, { kind: 'row', cells: [`Profit in ${data.year}, to this date`, Number(data.net_income)] }], tE), { kind: 'grand', cells: ['Total liabilities and equity', tL + tE] }] } }
+  const agingReport = (title, rows, who, name) => () => { const cols = BUCKETS.map(([label]) => ({ label: label.replace(' days', '').replace('Not due yet', 'Current'), num: true })); const line = (r) => BUCKETS.map(([, fn]) => (fn(r.days) ? Number(r.open) : ''))
+    const tot = BUCKETS.map(([, fn]) => rows.filter((r) => fn(r.days)).reduce((t, r) => t + Number(r.open), 0))
+    return { title, subtitle: `As of ${fmtDate(asof)}`, columns: [{ label: who, width: 3 }, { label: 'Number', width: 1 }, { label: 'Due', width: 1.3 }, ...cols, { label: 'Total', num: true }],
+      rows: [...rows.map((r) => ({ kind: 'row', indent: 0, cells: [name(r), r.number || '', r.due ? fmtDate(r.due) : '', ...line(r), Number(r.open)] })), { kind: 'grand', cells: ['Total', '', '', ...tot, tot.reduce((a, b) => a + b, 0)] }] } }
   const aging = (title, rows, who, link) => { const t = rows.reduce((n, r) => n + Number(r.open), 0); return (
     <div className="card stack gap-s"><h2>{title}</h2>
       {!rows.length ? <p className="muted" style={{ margin: 0 }}>Nothing open on this date.</p> : <>
@@ -132,6 +167,7 @@ export function BalanceSheet() {
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <label className="small muted" htmlFor="asof">As of</label><input id="asof" className="input" style={{ width: 170 }} type="date" value={asof} max="2099-12-31" onChange={(e) => e.target.value && setSp({ tab: 'balance', ...(e.target.value === todayISO() ? {} : { asof: e.target.value }) })} />
         <span className="small muted">What the company has, what it owes, and what is left, at the end of {fmtDate(asof)}</span>
+        <ExportButtons reports={[['Balance sheet', bsReport], ['Receivables aging', agingReport('Accounts Receivable Aging', data.receivable.map((r) => ({ ...r, number: `INV-${r.number}` })), 'Customer and job', (r) => `${r.customer} · ${r.job}`)], ['Payables aging', agingReport('Accounts Payable Aging', data.payable, 'Vendor', (r) => r.vendor)]]} />
       </div>
       <div className="grid4">
         <div className="kpi"><div className="k">In the bank</div><div className="v">{money2(bal(of('bank')))}</div><div className="s">by the imported statements</div></div>

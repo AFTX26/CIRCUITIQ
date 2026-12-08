@@ -783,6 +783,23 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     const [{ n: after }] = await admin('select count(*)::int as n from bills'); expect(after).toBe(before)
     const [{ n: logged }] = await admin("select count(*)::int as n from ai_usage where kind = 'read_bill'"); expect(logged).toBe(2)
   })
+  it('financial reports export as a PDF and as an Excel workbook', async () => {
+    const made = []; const realCreate = URL.createObjectURL, realRevoke = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:made' }; URL.revokeObjectURL = () => {}
+    try {
+      const v = await open('owner', '/financials?tab=reports'); await v.check(['Export PDF', 'Export Excel']); expect([...v.container.querySelector('select[aria-label="Report to export"]').options].map((o) => o.textContent)).toEqual(['Profit and loss', 'Profit by job'])
+      click(v.container, 'Export PDF'); await shows(v, 'Profit and Loss saved as a PDF', 15000); expect(made[0].type).toBe('application/pdf'); expect(made[0].size).toBeGreaterThan(900)
+      fireEvent.change(v.container.querySelector('select[aria-label="Report to export"]'), { target: { value: '1' } }); click(v.container, 'Export Excel'); await shows(v, 'Profit by Job saved as an Excel workbook', 20000); expect(made[1].type).toContain('spreadsheetml'); expect(made[1].size).toBeGreaterThan(3000); v.done()
+      const b = await open('owner', '/financials?tab=balance'); await b.check(['Export PDF']); expect([...b.container.querySelector('select[aria-label="Report to export"]').options].map((o) => o.textContent)).toEqual(['Balance sheet', 'Receivables aging', 'Payables aging'])
+      for (const i of ['0', '1', '2']) { fireEvent.change(b.container.querySelector('select[aria-label="Report to export"]'), { target: { value: i } }); const n = made.length; click(b.container, 'Export PDF'); await waitFor(() => expect(made.length).toBe(n + 1), { timeout: 15000 }); await waitFor(() => expect(b.container.querySelector('.export-btns button').disabled).toBe(false)) }
+      b.done()
+    } finally { URL.createObjectURL = realCreate; URL.revokeObjectURL = realRevoke }
+  }, 60000)
+  it('the Jobs list shows the contract, who each work order is assigned to and when, and the estimated profit, by role', async () => {
+    const v = await open('owner', '/jobs'); await v.check(['Work orders: assigned to and dates', 'Contract', 'Est. expenses', 'Est. profit', 'WO-1', 'est. profit'])
+    const row = [...v.container.querySelectorAll('.tbl tr.click')].find((r) => /WO-1 /.test(r.textContent)); expect(row.querySelector('.jobs-wos b').textContent.length).toBeGreaterThan(2); expect(row.textContent).toMatch(/\$[\d,]+\.\d\d/); v.done()
+    await see('sched', '/jobs', ['Work orders: assigned to and dates', 'WO-1'], ['Est. profit', 'Contract'])
+    await see('est', '/jobs', ['Every house and project'], ['Est. profit', 'Work orders: assigned to'])
+  })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up
