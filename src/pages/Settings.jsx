@@ -40,13 +40,14 @@ const CREWPAY = [
 
 function People() {
   const s = useSession(); const toast = useToast(); const [edit, setEdit] = useState(null); const tick = 0
-  const { data, loading, error, reload } = useLoad(async () => { const [people, crews] = await Promise.all([q(db('profiles').select('*').order('full_name')), q(db('crews').select('id, name').order('name'))]); return { people, crews } }, [tick])
+  const { data, loading, error, reload } = useLoad(async () => { const [people, crews, mail] = await Promise.all([q(db('profiles').select('*').order('full_name')), q(db('crews').select('id, name').order('name')), q(db('outbox').select('status, error').eq('channel', 'email').order('created_at', { ascending: false }).limit(1)).catch(() => [])]); return { people, crews, mailOff: mail[0]?.status === 'skipped' } }, [tick])
   if (loading || error) return <Loading error={error} />
   const crew = Object.fromEntries(data.crews.map((c) => [c.id, c.name]))
   const office = Object.fromEntries(Object.entries(ROLES).filter(([k]) => k !== 'crew_lead'))
   const save = async (v) => { await q(db('profiles').update(v).eq('id', edit.id)); reload(); if (edit.id === s.user.id) s.reload() }
   return (
     <div className="stack">
+      {data.mailOff && <div className="callout warn" role="status"><strong>Email isn’t connected yet, so invitations are not being emailed.</strong> The person can still join now: have them create an account at {window.location.origin} with the exact email address you invite, and they come in with the role you chose. To connect email, see Email and text.</div>}
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Login</th><th /></tr></thead>
         <tbody>{data.people.map((p) => <tr key={p.id}><td><strong>{p.full_name || '—'}</strong></td><td>{p.email}</td><td>{ROLES[p.role]}{p.crew_id && <span className="muted small"> · {crew[p.crew_id]}</span>}</td><td>{p.active ? <Pill color="#16803C">On</Pill> : <Pill>Off</Pill>}</td>
           <td className="acts"><button className="icon-btn" aria-label="Edit" onClick={() => setEdit(p)}>{Icon.edit}</button></td></tr>)}</tbody></table></div>

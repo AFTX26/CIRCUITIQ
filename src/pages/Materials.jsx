@@ -2,6 +2,9 @@
 // Lines are counted from the symbols on the plan and the measured runs; anything else is added by hand. An admin
 // can work on it, and whoever does the pre-work walk is responsible for marking it complete.
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useSession } from '../lib/session'
+import { startPo } from './Purchasing'
 import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Crud, Loading } from '../components/forms'
 import { Icon, Pill, askConfirm, useToast } from '../components/ui'
@@ -36,6 +39,7 @@ export function MaterialSheet({ jobId, only, compact }) {
 
 function Part({ phase, part, can, busy, run, jobId, compact }) {
   const done = Boolean(part.completed_at), edit = can && !done
+  const nav = useNavigate(); const office = useSession().is('owner', 'pm', 'scheduler', 'accounting')
   const [v, setV] = useState({ material: '', qty: '', unit: 'ea' })
   const add = async (e) => {
     e.preventDefault()
@@ -50,6 +54,7 @@ function Part({ phase, part, can, busy, run, jobId, compact }) {
     <div className="card stack gap-s matpart">
       <div className="card-head"><h2>{compact ? `Materials: ${PARTS[phase].replace(' materials', '')}` : PARTS[phase]}</h2>{done ? <Pill color="#16803C">Complete</Pill> : <Pill color="#B45309">{part.lines.length ? 'In progress' : 'Not started'}</Pill>}</div>
       {done && <div className="small muted">Completed by {part.completed_name} on {fmtDate(part.completed_at)}.</div>}
+      {office && !compact && part.lines.some((l) => Number(l.qty) > 0) && <div className="no-print"><button className="btn small" onClick={() => startPo(nav, { job_id: jobId, phase, lines: part.lines.filter((l) => Number(l.qty) > 0).map((l) => ({ description: l.material, unit: l.unit, qty: Number(l.qty), unit_cost: '' })) })}>{Icon.plus}Write a purchase order for this list</button></div>}
       {!part.lines.length ? <p className="muted small" style={{ margin: 0 }}>{can ? 'Nothing yet. Count from the plan to pull in what the symbols take, then add anything else below.' : 'Nothing on this list yet.'}</p> : (
         <div className="tbl-wrap"><table className="tbl compact">
           <thead><tr><th>Material</th><th className="num">Qty</th><th>Unit</th>{edit && <th />}</tr></thead>

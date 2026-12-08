@@ -11,6 +11,7 @@ import { useSession } from '../lib/session'
 import { DoneForm, Walkthrough } from './Walkthrough'
 import { Contracts, JobEstimate, JobSchedule } from './JobWork'
 import { JobBillingSchedule } from './BillingSchedule'
+import { startPo } from './Purchasing'
 import { CO_STATUS, CREW_PHASES, WO_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
 import { fmtDate, fmtDateTime, fmtSize, money, money2 } from '../lib/format'
 import { jobFields, sqftFields } from './Jobs'
@@ -368,6 +369,7 @@ function JobBilling({ j }) {
 }
 
 function Files({ j }) {
+  const nav = useNavigate()
   const s = useSession(); const toast = useToast(); const [tick, setTick] = useState(0); const [kind, setKind] = useState('plan'); const [busy, setBusy] = useState(false)
   const { data, loading, error } = useLoad(async () => {
     const [files, reports, requests, people] = await Promise.all([q(db('job_files').select('*').eq('job_id', j.id).order('created_at', { ascending: false })),
@@ -403,7 +405,8 @@ function Files({ j }) {
           {!data.requests.length ? <p className="muted">Requests from the field show here.</p> : data.requests.map((r) => <div key={r.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
             <div className="row between"><span><strong>{who[r.requested_by]}</strong> <span className="muted small">{fmtDateTime(r.created_at)}{r.needed_by && ` · needed ${fmtDate(r.needed_by)}`}</span></span>
               {s.is('owner', 'pm', 'scheduler') ? <select className="input tight" style={{ width: 130 }} value={r.status} onChange={(e) => setReq(r, e.target.value)} aria-label="Status"><option value="requested">Requested</option><option value="ordered">Ordered</option><option value="delivered">Delivered</option><option value="canceled">Canceled</option></select> : <Pill>{r.status}</Pill>}</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{r.items}</div></div>)}
+            <div style={{ whiteSpace: 'pre-wrap' }}>{r.items}</div>
+            {r.status === 'requested' && s.is('owner', 'pm', 'scheduler', 'accounting') && <button className="btn small" style={{ marginTop: 6 }} onClick={() => startPo(nav, { job_id: j.id, request_id: r.id, needed_by: r.needed_by || '', notes: '', lines: r.items.split(/\n+/).map((t) => t.trim()).filter(Boolean).slice(0, 40).map((t) => ({ description: t.slice(0, 300), unit: 'ea', qty: '', unit_cost: '' })) })}>Write a purchase order</button>}</div>)}
         </div>
       </div>
     </div>

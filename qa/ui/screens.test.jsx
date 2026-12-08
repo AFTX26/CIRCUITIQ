@@ -22,6 +22,8 @@ beforeAll(async () => {
   if (!ID.job || !ID.wo || !U.owner) throw new Error('Run qa/run.sh first: the test database has no scenario in it.')
 })
 afterEach(cleanup)
+if (!URL.revokeObjectURL) URL.revokeObjectURL = () => {}   // jsdom has none; a file save calls it a few seconds later
+if (!URL.createObjectURL) URL.createObjectURL = () => 'blob:none'
 afterAll(() => pool.end())
 
 const settled = (c) => waitFor(() => { const t = c.textContent; if (!t.trim() || /Loading…/.test(t)) throw new Error(`still loading: ${t.slice(0, 80)}`) }, { timeout: 15000, interval: 40 })
@@ -263,7 +265,7 @@ describe('email and text', () => {
     await admin("select outbox_done($1, 'skipped', 'Email isn''t connected yet. Add RESEND_API_KEY and MAIL_FROM to the send-outbox function''s secrets.')", [row.id])
     await see('owner', '/settings?tab=delivery', ['Not connected', 'Not sent', 'Email isn’t connected yet.'.replace('’', "'")])
     v = await open('owner', '/settings?tab=people')
-    await v.check(['Nina Newhire', 'newhire@a.test', 'Each invitation is emailed to the person.'])
+    await v.check(['Nina Newhire', 'newhire@a.test', 'Each invitation is emailed to the person.', 'Email isn’t connected yet, so invitations are not being emailed', 'The person can still join now'])   // the last email was skipped: say so where invitations are made
     click(v.container, 'Email again')
     await waitFor(async () => expect((await admin("select count(*)::int n from outbox where to_addr = 'newhire@a.test'"))[0].n).toBe(1))
     v.done()
@@ -856,6 +858,30 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       await see('est', '/renewals', ['Not available'], ['Licenses, insurance and permits'])
       const jv = await open('pm', `/jobs/${ID.job}?tab=permits`); await jv.check(['Permits']); click(jv.container, 'Add'); await shows(jv, 'shows under Licenses and permits'); jv.done()
     } finally { await admin(`delete from company_renewals where company_id = '${o.company_id}' and name = 'Renewal test license'`) }
+  }, 60000)
+  it('purchasing: write an order, place it, receive part, enter the bill; the scheduler orders but sees no bill button', async () => {
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    const [ven] = await admin(`insert into vendors (company_id, name) values ('${o.company_id}', 'Screen Test Supply') returning id`)
+    const typeIn = (root, label, value) => { const el = root.querySelector(`[aria-label="${label}"]`); expect(el, label).toBeTruthy(); fireEvent.change(el, { target: { value } }) }
+    try {
+      let v = await open('sched', '/purchasing'); await v.check(['Purchasing', 'On order', 'Late', 'Received, not billed', 'New purchase order'])
+      click(v.container, 'New purchase order'); const dlg = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+      expect(dlg.textContent).toContain('Screen Test Supply'); expect(dlg.textContent).not.toContain('+ New vendor')   // the scheduler picks from the list but can't add vendors
+      fireEvent.change(dlg.querySelector('select'), { target: { value: ven.id } }); typeIn(dlg, 'Line 1 description', 'NM cable'); typeIn(dlg, 'Line 1 quantity', '10'); typeIn(dlg, 'Line 1 price each', '90')
+      await waitFor(() => expect(dlg.textContent).toContain('Total $900.00')); click(dlg, 'Save as a draft')
+      await shows(v, 'Mark as ordered'); await v.check(['Screen Test Supply', 'Draft', 'NM cable', '$900.00', 'Nothing received yet', 'No bill entered'], ['Enter the bill'])
+      click(v.container, 'Mark as ordered'); await shows(v, 'Receive'); await v.check(['Ordered'])
+      click(v.container, 'Receive'); const rd = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+      expect(rd.querySelector('[aria-label="Received: NM cable"]').value).toBe('10'); typeIn(rd, 'Received: NM cable', '4'); click(rd, 'Record what came in')
+      await shows(v, 'Partly received'); await v.check(['$360.00', '6 units still to come', 'Undo'], ['Enter the bill']); v.done()
+      const [po] = await admin(`select id, number from purchase_orders where vendor_id = '${ven.id}'`)
+      v = await open('acct', `/purchasing/${po.id}`); await v.check([`PO-${po.number}`, 'Enter the bill', 'Received, not billed'])
+      click(v.container, 'Enter the bill'); const bd = await waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+      expect(bd.textContent).toContain('$360.00'); click(bd, 'Enter the bill for'); await shows(v, 'Open'); await v.check(['$360.00'], ['No bill entered'])
+      const [b] = await admin(`select total::float as total, status from bills where po_id = '${po.id}'`); expect([b.total, b.status]).toEqual([360, 'open']); v.done()
+      await see('acct', '/purchasing', [`PO-${po.number}`, 'Screen Test Supply', 'Partly received'])
+      await see('est', '/purchasing', ['Not available'])
+    } finally { await admin(`delete from bills where vendor_id = '${ven.id}'; delete from purchase_orders where vendor_id = '${ven.id}'; delete from vendors where id = '${ven.id}'`).catch(() => {}) }
   }, 60000)
   it('year end: the 1099 worksheet, the trial balance, and one workbook for the accountant', async () => {
     const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
