@@ -40,7 +40,7 @@ export function Time() {
   return (
     <div className="stack">
       <PageHead title="Employees" sub="Schedules and time for in-house hourly employees. Their hours post to each job’s cost." />
-      <Tabs tabs={[seesTime && ['time', 'Time clock'], seesTime && ['payroll', 'Payroll hours'], ['schedule', 'Schedule']].filter(Boolean)} value={tab} onChange={setTab} />
+      <Tabs tabs={[seesTime && ['time', 'Time clock'], seesTime && ['payroll', 'Hours for pay'], ['schedule', 'Schedule']].filter(Boolean)} value={tab} onChange={setTab} />
       {tab === 'payroll' && <Payroll />}
       {tab === 'time' && <>
         <div className="row between">

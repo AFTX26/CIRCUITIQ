@@ -8,7 +8,7 @@ import { CREW_STATUS } from '../lib/constants'
 import { money } from '../lib/format'
 
 export const crewFields = [
-  { key: 'name', label: 'Crew name', required: true }, { key: 'legal_name', label: 'Legal name', hint: 'as on the W-9' }, { key: 'contact_name', label: 'Contact' }, { key: 'specialty', label: 'Kind of work', placeholder: 'Residential, Commercial, Service…', hint: 'colors the schedule' }, { key: 'headcount', label: 'People on the crew', type: 'number', default: 1, hint: 'for the manpower line' }, { key: 'phone', label: 'Phone', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' },
+  { key: 'name', label: 'Crew name', required: true }, { key: 'legal_name', label: 'Legal name', hint: 'as on the W-9' }, { key: 'tax_class', label: 'Tax class, from the W-9', type: 'select', none: 'Not known', options: { individual: 'Individual or sole proprietor', partnership: 'Partnership', llc: 'LLC', corporation: 'Corporation (C or S)' }, hint: 'a corporation generally gets no 1099' }, { key: 'contact_name', label: 'Contact' }, { key: 'specialty', label: 'Kind of work', placeholder: 'Residential, Commercial, Service…', hint: 'colors the schedule' }, { key: 'headcount', label: 'People on the crew', type: 'number', default: 1, hint: 'for the manpower line' }, { key: 'phone', label: 'Phone', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' },
   { key: 'does_rough', label: 'Does rough-in', type: 'checkbox', default: true }, { key: 'does_trim', label: 'Does trim', type: 'checkbox', default: true }, { key: 'notes', label: 'Notes', type: 'textarea' },
 ]
 export const crewRow = (v) => { const { does_rough, does_trim, ...rest } = v; return { ...rest, phases: [does_rough && 'rough', does_trim && 'trim'].filter(Boolean) } }

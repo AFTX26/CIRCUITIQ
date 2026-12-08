@@ -826,18 +826,37 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await see('sched', '/jobs', ['Work orders: assigned to and dates', 'WO-1'], ['Est. profit', 'Contract'])
     await see('est', '/jobs', ['Every house and project'], ['Est. profit', 'Work orders: assigned to'])
   })
-  it('payroll hours: regular and overtime per employee for a pay period, with exports', async () => {
+  it('hours for pay: hours and amount per worker for a pay period, overtime split only when asked, with exports', async () => {
     const [e] = await admin("select id, company_id from profiles where email = 'emp@a.test'")
     await admin(`insert into time_entries (company_id, employee_id, job_id, phase, clock_in, clock_out, hourly_cost, note, approved_at) select '${e.company_id}', '${e.id}', (select id from jobs where company_id = '${e.company_id}' limit 1), 'rough', d + time '07:00', d + time '16:00', 30, 'payroll-test', case when n < 5 then now() end from (select (date_trunc('week', now()) - interval '7 days')::date + n as d, n from generate_series(0, 4) n) x`)
     const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
     try {
-      const v = await open('owner', '/time'); await shows(v, 'Payroll hours'); click(v.container, 'Payroll hours'); await v.check(['Regular hours', 'Overtime hours', 'Labor at cost rate', 'Export CSV', 'Last two weeks', 'CircuitIQ doesn’t run payroll'])
+      const v = await open('owner', '/time'); await shows(v, 'Hours for pay'); click(v.container, 'Hours for pay'); await v.check(['Workers with hours', 'Amount at rate', 'Export CSV', 'Last two weeks', 'Nobody is paid from here', 'Split out overtime'], ['Regular hours', 'Overtime hours'])
+      let r0w = [...v.container.querySelectorAll('.pay-tbl tbody tr')].find((r) => /Manny/.test(r.textContent)), c0w = [...r0w.querySelectorAll('td')].map((t) => t.textContent)
+      expect(Number(c0w[1])).toBeGreaterThanOrEqual(45); expect(c0w[2]).toMatch(/^\$[\d,]+\.\d\d$/); expect(c0w[4]).toBe('5 to approve')   // 1099 workers: plain hours and what they come to, no overtime
+      fireEvent.click(v.container.querySelector('.check input[type=checkbox]')); await v.check(['Regular hours', 'Overtime hours'])
       const row = [...v.container.querySelectorAll('.pay-tbl tbody tr')].find((r) => /Manny/.test(r.textContent)); const cells = [...row.querySelectorAll('td')].map((t) => t.textContent)
-      const total = Number(cells[3]); expect(cells[1]).toBe('40.00'); expect(total).toBeGreaterThanOrEqual(45); expect(Number(cells[2])).toBeCloseTo(total - 40, 2); expect(cells[5]).toBe('5 to approve'); expect(v.container.textContent).toContain('not approved yet')   // five 9-hour days last week (plus any fixture time that week): the first 40 are regular, the rest overtime
-      click(v.container, 'Export CSV'); await waitFor(() => expect(made.length).toBe(1), { timeout: 10000 }); const text = await made[0].text(); expect(text).toContain('Employee,Email,Period start,Period end,Regular hours,Overtime hours,Total hours'); expect(text).toMatch(/Manny.*,40\.00,\d+\.00,\d+\.00/)
+      const total = Number(cells[3]); expect(cells[1]).toBe('40.00'); expect(total).toBeGreaterThanOrEqual(45); expect(Number(cells[2])).toBeCloseTo(total - 40, 2); expect(cells[6]).toBe('5 to approve'); expect(v.container.textContent).toContain('not approved yet')   // five 9-hour days last week (plus any fixture time that week): the first 40 are regular, the rest overtime
+      click(v.container, 'Export CSV'); await waitFor(() => expect(made.length).toBe(1), { timeout: 10000 }); const text = await made[0].text(); expect(text).toContain('Worker,Email,Period start,Period end,Regular hours,Overtime hours,Total hours,Amount at rate'); expect(text).toMatch(/Manny.*,40\.00,\d+\.00,\d+\.00,\d+\.\d\d/)
       click(v.container, 'Export PDF'); await waitFor(() => expect(made.length).toBe(2), { timeout: 15000 }); expect(made[1].type).toBe('application/pdf'); v.done()
     } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0; await admin(`delete from time_entries where employee_id = '${e.id}' and note = 'payroll-test'`) }
-    const sc = await open('sched', '/time'); await shows(sc, 'Schedule'); expect(sc.container.textContent).not.toContain('Payroll hours'); sc.done()
+    const sc = await open('sched', '/time'); await shows(sc, 'Schedule'); expect(sc.container.textContent).not.toContain('Hours for pay'); sc.done()
+  }, 60000)
+  it('year end: the 1099 worksheet, the trial balance, and one workbook for the accountant', async () => {
+    const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
+    try {
+      const v = await open('owner', '/financials?tab=yearend'); await v.check(['Accountant package (Excel)', '1099-NEC worksheet', 'To file', 'W-9 missing', 'Amount that needs a 1099', 'Trial balance', 'Debit', 'Credit', 'General ledger', 'This is a worksheet, not a filing'], ['Debits and credits differ'])
+      const foot = [...v.container.querySelectorAll('.tbl tfoot')].pop().querySelectorAll('td'); expect(foot[1].textContent).toBe(foot[2].textContent); expect(foot[1].textContent).not.toBe('$0.00')
+      click(v.container, 'Accountant package'); await waitFor(() => expect(made.length).toBe(1), { timeout: 30000 })
+      const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await made[0].arrayBuffer())
+      expect(wb.worksheets.map((w) => w.name)).toEqual(['Profit and Loss', 'Balance Sheet', 'Trial Balance', 'General Ledger', '1099 worksheet'])
+      const gl = wb.getWorksheet('General Ledger'); expect(gl.rowCount).toBeGreaterThan(12); expect(String(gl.getCell(2, 1).value)).toBe('General Ledger')
+      const tb = wb.getWorksheet('Trial Balance'); const last = tb.getRow(tb.rowCount - 2); expect(last.getCell(1).value).toBe('Total'); expect(last.getCell(2).value).toBeCloseTo(last.getCell(3).value, 2)
+      v.done()
+      const pm = await open('pm', '/financials?tab=yearend'); await pm.check(['Trial balance', 'General ledger', 'Accountant package (Excel)'], ['1099-NEC worksheet']); pm.done()
+      await see('sched', '/financials?tab=yearend', ['Not available'])
+      const vd = await open('owner', '/financials?tab=vendors'); await vd.check(['Vendors']); click(vd.container, 'Add'); await shows(vd, 'Gets a 1099'); await vd.check(['Tax class, from the W-9', 'W-9 on file']); vd.done()
+    } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0 || (() => {}) }
   }, 60000)
   it('signing: the link is sent from the app, the signer agrees to sign electronically, and an owner countersigns a contract', async () => {
     const [o] = await admin("select id, company_id from profiles where email = 'owner@a.test'")

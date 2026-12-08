@@ -7,6 +7,7 @@ import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../lib/db'
 import { supabase } from '../lib/supabase'
 import { FinOverview } from './FinOverview'
 import { CashFlow } from './CashFlow'
+import { YearEnd, TAX_CLASS } from './YearEnd'
 import { Crud, Filters, Loading, PageHead, Tabs, cell, matches } from '../components/forms'
 import { Empty, Field, Icon, Modal, Pill, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
@@ -29,7 +30,7 @@ export function Financials() {
   return (
     <div className="stack">
       <PageHead title="Financial Command Center" sub="The company’s books, on the accrual method: a bill counts as a cost on the date on it, whenever it is paid." />
-      <Tabs tabs={[['overview', 'Overview'], ['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['cash', 'Cash flow'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t })} />
+      <Tabs tabs={[['overview', 'Overview'], ['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['cash', 'Cash flow'], ['yearend', 'Year end'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t })} />
       {tab === 'overview' && <FinOverview />}
       {tab === 'reports' && <Reports />}
       {tab === 'balance' && <BalanceSheet />}
@@ -38,8 +39,11 @@ export function Financials() {
       {tab === 'bank' && <Bank />}
       {tab === 'vendors' && <Crud title="Vendors" table="vendors" order="name" asc noun="vendor" canWrite={can} canDelete={false} onChange={reload} empty="Add the supply houses, rental yards and anyone else you get bills from."
         fields={[{ key: 'name', label: 'Vendor', required: true, span2: true }, { key: 'contact', label: 'Contact' }, { key: 'phone', label: 'Phone', type: 'tel' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'terms_days', label: 'Days to pay', type: 'number', default: 30, hint: 'sets a bill’s due date' },
-          { key: 'default_account_id', label: 'Usually charged to', type: 'select', options: cost.map((a) => [a.id, `${a.code} ${a.name}`]) }, { key: 'address', label: 'Address', span2: true }, { key: 'notes', label: 'Notes', type: 'textarea' }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
-        columns={[{ key: 'name', label: 'Vendor' }, { key: 'contact', label: 'Contact' }, { key: 'phone', label: 'Phone' }, { label: 'Days to pay', num: true, render: (r) => r.terms_days }, { label: 'Open bills', num: true, render: (r) => { const o = data.bills.filter((b) => b.vendor_id === r.id && b.status === 'open'); return o.length ? money2(sum(o)) : '' } }, { label: 'In use', render: cell.yes('active') }]} />}
+          { key: 'default_account_id', label: 'Usually charged to', type: 'select', options: cost.map((a) => [a.id, `${a.code} ${a.name}`]) }, { key: 'address', label: 'Address', span2: true },
+          { key: 'is_1099', label: 'Gets a 1099 (paid for labor, services or rent, not for goods)', type: 'checkbox', span2: true }, { key: 'tax_class', label: 'Tax class, from the W-9', type: 'select', none: 'Not known', options: TAX_CLASS, hint: 'a corporation generally gets no 1099' }, { key: 'w9_on_file', label: 'W-9 on file', type: 'checkbox' },
+          { key: 'notes', label: 'Notes', type: 'textarea' }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
+        columns={[{ key: 'name', label: 'Vendor' }, { key: 'contact', label: 'Contact' }, { key: 'phone', label: 'Phone' }, { label: 'Days to pay', num: true, render: (r) => r.terms_days }, { label: 'Open bills', num: true, render: (r) => { const o = data.bills.filter((b) => b.vendor_id === r.id && b.status === 'open'); return o.length ? money2(sum(o)) : '' } }, { label: '1099', render: (r) => (r.is_1099 ? (r.w9_on_file ? 'Yes' : 'Yes, W-9 missing') : '') }, { label: 'In use', render: cell.yes('active') }]} />}
+      {tab === 'yearend' && <YearEnd />}
       {tab === 'accounts' && <Crud title="Chart of accounts" table="fin_accounts" order="code" asc noun="account" canWrite={can} canDelete={false} onChange={reload}
         fields={[{ key: 'code', label: 'Number', required: true, placeholder: '6350' }, { key: 'type', label: 'Type', type: 'select', required: true, options: TYPES, default: 'expense' }, { key: 'name', label: 'Name', required: true, span2: true }, { key: 'active', label: 'In use', type: 'checkbox', default: true }]}
         columns={[{ key: 'code', label: 'Number' }, { key: 'name', label: 'Account' }, { label: 'Type', render: (r) => TYPES[r.type] }, { label: '', render: (r) => (r.sys ? <span className="small muted">the system posts here</span> : '') }, { label: 'In use', render: cell.yes('active') }]}>

@@ -56,10 +56,8 @@ export async function reportPdf(r, { download = true } = {}) {
   const bytes = await doc.save(); if (download) save(bytes, 'application/pdf', fileName(r, 'pdf')); return bytes
 }
 
-export async function reportXlsx(r, { download = true } = {}) {
-  const mod = await import('exceljs'); const ExcelJS = mod.default || mod
-  const wb = new ExcelJS.Workbook(); wb.creator = 'CircuitIQ'; wb.created = new Date()
-  const ws = wb.addWorksheet(r.title.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), { views: [{ state: 'frozen', ySplit: 5 }], pageSetup: { orientation: r.columns.length > 5 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } } })
+function sheet(wb, r) {
+  const ws = wb.addWorksheet((r.sheet || r.title).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), { views: [{ state: 'frozen', ySplit: 5 }], pageSetup: { orientation: r.columns.length > 5 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } } })
   const last = r.columns.length
   ws.columns = r.columns.map((c) => ({ width: c.num ? 17 : Math.max(18, Math.round((c.width || 2.4) * 16)) }))
   ;[[r.company || '', 14, true], [r.title, 12, true], [r.subtitle || '', 10, false]].forEach(([text, size, b], i) => { ws.mergeCells(i + 1, 1, i + 1, last); const c = ws.getCell(i + 1, 1); c.value = text; c.font = { size, bold: b, color: i === 2 ? { argb: 'FF5A667B' } : undefined }; c.alignment = { horizontal: 'center' } })
@@ -79,7 +77,19 @@ export async function reportXlsx(r, { download = true } = {}) {
   }
   ws.getCell(n + 1, 1).value = `${r.basis || 'Accrual basis'} · Printed ${stamp()}`; ws.getCell(n + 1, 1).font = { size: 9, italic: true, color: { argb: 'FF5A667B' } }
   ws.headerFooter.oddFooter = '&L&8CircuitIQ&R&8Page &P of &N'
-  const bytes = await wb.xlsx.writeBuffer(); if (download) save(bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileName(r, 'xlsx')); return bytes
+}
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+async function workbook() { const mod = await import('exceljs'); const ExcelJS = mod.default || mod; const wb = new ExcelJS.Workbook(); wb.creator = 'CircuitIQ'; wb.created = new Date(); return wb }
+
+export async function reportXlsx(r, { download = true } = {}) {
+  const wb = await workbook(); sheet(wb, r)
+  const bytes = await wb.xlsx.writeBuffer(); if (download) save(bytes, XLSX, fileName(r, 'xlsx')); return bytes
+}
+
+// Several reports in one workbook, a sheet each: the package an accountant asks for at year end.
+export async function reportsXlsx(list, { company = '', title, subtitle = '', download = true } = {}) {
+  const wb = await workbook(); list.forEach((r) => sheet(wb, { company, ...r }))
+  const bytes = await wb.xlsx.writeBuffer(); if (download) save(bytes, XLSX, fileName({ company, title, subtitle }, 'xlsx')); return bytes
 }
 
 // The same report as a plain CSV, for importing into a payroll or accounting service: one header row, raw numbers.
