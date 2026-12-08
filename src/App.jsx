@@ -7,6 +7,7 @@ import { configured } from './lib/supabase'
 import { lazyPage } from './lib/lazyPage'
 import { APP_NAME } from './lib/constants'
 import { OfficeShell, PortalShell } from './components/Shell'
+import { Intelligence } from './pages/Intelligence'
 import { BrandHead, Icon } from './components/ui'
 import { AuthPage, Welcome, ResetPassword } from './pages/Auth'
 
@@ -95,6 +96,7 @@ function OfficeApp() {
           <Route path="/board" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Board /></Only>} />
           <Route path="/work-orders" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><WorkOrders /></Only>} />
           <Route path="/work-orders/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={WorkOrderDetail} /></Only>} />
+          <Route path="/ask" element={<Intelligence />} />
           <Route path="/crews" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Crews /></Only>} />
           <Route path="/crews/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={CrewDetail} /></Only>} />
           <Route path="/payables" element={<Only roles={['owner', 'pm', 'accounting']}><Payables /></Only>} />

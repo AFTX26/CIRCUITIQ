@@ -539,3 +539,13 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
   .shell.rail-wide .rail-fold { justify-content: flex-start; } .shell.rail-wide .rail-fold span { display: inline; } .shell.rail-wide .topbar-brand { display: none; }
 }
 @media (min-width: 701px) and (max-width: 900px) { .who-text { display: none; } }
+/* ---------- Ask CircuitIQ ---------- */
+.ask { max-width: 900px; }
+.ask-hero { background: var(--rail); border-radius: 14px; padding: 18px; display: grid; gap: 12px; }
+.ask-box { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 10px; padding: 6px 6px 6px 12px; color: var(--muted); } .ask-box > svg { width: 18px; height: 18px; flex: none; }
+.ask-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; height: 40px; }
+.ask-ideas { display: flex; flex-wrap: wrap; gap: 8px; } .ask-ideas .btn { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .28); white-space: normal; text-align: left; } .ask-ideas .btn:hover { background: var(--rail-active); }
+.ask-thread { display: grid; gap: 12px; } .ask-turn { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); } .ask-turn.user { background: var(--sunken); justify-self: end; max-width: 85%; }
+.ask-who { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; } .ask-turn.assistant .ask-who { color: var(--blue); }
+.ask-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+@media (max-width: 700px) { .ask-hero { padding: 12px; } .ask-box { flex-wrap: wrap; padding: 6px 10px; } .ask-box input { flex-basis: 60%; } .ask-box .btn { flex: 1 1 100%; } .ask-turn.user { max-width: 100%; } }

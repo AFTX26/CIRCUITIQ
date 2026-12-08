@@ -12,6 +12,7 @@ import { APP_SHORT, ROLES } from '../lib/constants'
 
 const NAV = [
   ['/', 'Dashboard', Icon.home, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],
+  ['/ask', 'Ask CircuitIQ', Icon.spark, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],
   ['sect', 'Sales'],
   ['/leads', 'Leads', Icon.leads, ['owner', 'estimator', 'pm']],
   ['/customers', 'Customers', Icon.builder, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],

@@ -104,6 +104,14 @@ export const supabase = {
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     signOut: async () => { current = null; return { error: null } },
   },
+  // the server function, stood in for: it gathers the figures as the signed-in person (so the role rules are the real ones),
+  // counts the question, and answers with what it was given instead of calling the outside service
+  functions: { invoke: async (name, { body } = {}) => {
+    if (name !== 'ai-ask') return { data: null, error: { message: 'Function not found' } }
+    const ctx = await rpc('ai_context'); if (ctx.error) return { data: { error: ctx.error.message }, error: null }
+    await rpc('ai_log', { p_kind: 'ask', p_question: body.question, p_in: 100, p_out: 20 })
+    return { data: { answer: `Stand-in answer for ${ctx.data.asked_by_role}: ${ctx.data.jobs.length} jobs; books ${ctx.data.balance_sheet ? 'included' : 'not included'}; earlier turns ${body.history.length}.` }, error: null }
+  } },
   storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'about:blank' }, error: null }), remove: async () => ({ error: null }) }) },
 }
 export const configured = true

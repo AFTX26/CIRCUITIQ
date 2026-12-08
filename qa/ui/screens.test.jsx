@@ -723,6 +723,17 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     const shell = v.container.querySelector('.shell'); fireEvent.click(v.container.querySelector('.rail-fold')); expect(shell.className).toMatch(/rail-(slim|wide)/); const first = shell.className
     fireEvent.click(v.container.querySelector('.rail-fold')); expect(shell.className).not.toBe(first); v.done()
   })
+  it('Ask CircuitIQ answers from what the role may see, keeps the conversation, and counts the questions', async () => {
+    const v = await open('owner', '/ask'); await v.check(['Ask CircuitIQ', 'Which jobs are at risk of going over budget?', 'Which crews have room next week?', 'Which leads need a follow-up?', 'This month: 0 of 1500 questions used'])
+    click(v.container, 'Who owes us money, and how late is it?')
+    await shows(v, 'Stand-in answer for owner'); await shows(v, 'books included'); await shows(v, 'earlier turns 0'); await shows(v, 'This month: 1 of 1500')
+    const box = v.container.querySelector('.ask-box input'); fireEvent.change(box, { target: { value: 'And the oldest one?' } }); fireEvent.submit(v.container.querySelector('.ask-box'))
+    await shows(v, 'earlier turns 2'); expect(v.container.querySelectorAll('.ask-turn').length).toBe(4)
+    click(v.container, 'Start over'); await waitFor(() => expect(v.container.querySelectorAll('.ask-turn').length).toBe(0)); v.done()
+    const sc = await open('sched', '/ask'); await sc.check(['Which crews have room next week?'], ['Who owes us money', 'Which leads need a follow-up?', 'questions used'])
+    click(sc.container, 'Which crews have room next week?'); await shows(sc, 'Stand-in answer for scheduler'); await shows(sc, 'books not included'); sc.done()
+    const [n] = await admin("select count(*)::int as n, count(distinct user_id)::int as people from ai_usage"); expect(n).toEqual({ n: 3, people: 2 })
+  })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up
