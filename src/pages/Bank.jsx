@@ -16,7 +16,7 @@ export function Bank() {
   const toast = useToast(); const [acct, setAcct] = useState(null); const [tick, setTick] = useState(0)
   const { data, loading, error } = useLoad(() => rpc('bank_get', { p_account: acct }), [acct, tick])
   const [show, setShow] = useState('review'), [text, setText] = useState(''), [imp, setImp] = useState(null), [cat, setCat] = useState(null), [busy, setBusy] = useState(false)
-  const fileIn = useRef(null); const [rec, setRec] = useState(false)
+  const fileIn = useRef(null); const [rec, setRec] = useState(false); const [split, setSplit] = useState(null)
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
   const reload = () => setTick((t) => t + 1), can = data.can_write, account = data.accounts.find((a) => a.id === data.account_id)
@@ -59,7 +59,7 @@ export function Bank() {
                     {t.candidates.map((c) => <div key={c.kind + c.id} className="row between" style={{ gap: 8 }}><span className="small">{c.label} <span className="muted">· {c.paid ? 'paid' : c.kind === 'bill' || c.kind === 'invoice' ? 'not paid yet; matching marks it paid' : 'not paid yet'} {fmtDate(c.date)}</span></span>
                       {can && <button className="btn small good" disabled={busy} onClick={() => run(() => rpc('bank_match', { p_txn: t.id, p_kind: c.kind, p_id: c.id }), `Matched to ${KIND[c.kind].toLowerCase()}`)}>Match</button>}</div>)}
                     {!t.candidates.length && <span className="small muted">Nothing in the books for this amount.</span>}
-                    {can && <div className="row" style={{ gap: 6 }}><button className="btn small" disabled={busy} onClick={() => setCat(t)}>{t.amount < 0 ? 'Enter what it was for' : 'Say what it was'}</button><button className="btn small ghost" disabled={busy} onClick={() => run(() => rpc('bank_unmatch', { p_txn: t.id, p_ignore: true }))}>Set aside</button></div>}
+                    {can && <div className="row" style={{ gap: 6 }}><button className="btn small" disabled={busy} onClick={() => setCat(t)}>{t.amount < 0 ? 'Enter what it was for' : 'Say what it was'}</button><button className="btn small" disabled={busy} onClick={() => setSplit(t)}>{t.amount < 0 ? 'Several bills' : 'Several invoices, or part of one'}</button><button className="btn small ghost" disabled={busy} onClick={() => run(() => rpc('bank_unmatch', { p_txn: t.id, p_ignore: true }))}>Set aside</button></div>}
                   </div>}</td>
               </tr>))}</tbody>
           </table></div>)}
@@ -69,6 +69,7 @@ export function Bank() {
       </>}
       {imp && <ImportModal imp={imp} setImp={setImp} account={account} onClose={() => setImp(null)} onDone={(r) => { setImp(null); setShow('review'); toast(`${r.added} new line${r.added === 1 ? '' : 's'}${r.skipped ? `, ${r.skipped} already imported` : ''}. ${r.matched} matched by ${r.matched === 1 ? 'itself' : 'themselves'}.`); reload() }} />}
       {rec && <ReconcileModal account={account} can={can} onClose={() => setRec(false)} />}
+      {split && <SplitModal t={split} onClose={() => setSplit(null)} onDone={() => { setSplit(null); reload() }} />}
       {cat && <CategorizeModal t={cat} data={data} onClose={() => setCat(null)} onDone={() => { setCat(null); reload() }} />}
     </>
   )
@@ -164,6 +165,35 @@ function ReconcileModal({ account, can, onClose }) {
             </table></div>}
           </>}
         </div>)}
+    </Modal>
+  )
+}
+
+// One statement line for several bills or invoices, or for part of an invoice. What is ticked has to add up to the line.
+function SplitModal({ t, onClose, onDone }) {
+  const toast = useToast(); const out = t.amount < 0, line = Math.abs(Number(t.amount))
+  const { data, loading, error } = useLoad(() => rpc('bank_open_docs', { p_txn: t.id }), [t.id])
+  const [pick, setPick] = useState({}), [busy, setBusy] = useState(false), [text, setText] = useState('')
+  const cents = (n) => Math.round(Number(n || 0) * 100)
+  const chosen = (data || []).filter((d) => pick[d.id] !== undefined), sum = chosen.reduce((n, d) => n + cents(pick[d.id]), 0), left = cents(line) - sum
+  const toggle = (d) => setPick((p) => { const n = { ...p }; if (n[d.id] !== undefined) delete n[d.id]; else n[d.id] = String(d.part_ok ? Math.min(Number(d.open), Math.max(left, 0) / 100 || Number(d.open)) : d.open); return n })
+  const bad = chosen.some((d) => !(cents(pick[d.id]) > 0) || cents(pick[d.id]) > cents(d.open))
+  const save = async () => { setBusy(true); if (await act(toast, () => rpc('bank_match_many', { p_txn: t.id, p_items: chosen.map((d) => ({ kind: d.kind, id: d.id, amount: Number(pick[d.id]) })) }), 'Matched')) onDone(); setBusy(false) }
+  const rows = (data || []).filter((d) => !text.trim() || d.label.toLowerCase().includes(text.trim().toLowerCase()) || pick[d.id] !== undefined)
+  return (
+    <Modal wide title={out ? 'Which bills did this pay?' : 'Which invoices was this for?'} onClose={onClose} footer={<button className="btn primary" disabled={busy || !chosen.length || left !== 0 || bad} onClick={save}>Match</button>}>
+      <p style={{ margin: 0 }}><strong>{money2(line)} {out ? 'out' : 'in'}</strong> on {fmtDate(t.txn_date)} · {t.description}{t.check_no && ` · check ${t.check_no}`}</p>
+      {loading && !data ? <Loading /> : error ? <Loading error={error} /> : !data.length ? <p className="muted">{out ? 'There are no bills this could have paid. Add the bills first, or enter what the line was for.' : 'No invoice has anything left to collect.'}</p> : <>
+        {data.length > 8 && <input className="input" placeholder={out ? 'Search by vendor or bill number' : 'Search by invoice, customer or job'} value={text} onChange={(e) => setText(e.target.value)} />}
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th />{out ? <th>Bill</th> : <th>Invoice</th>}<th>Dated</th><th className="num">{out ? 'Amount' : 'Left to collect'}</th><th className="num">From this line</th></tr></thead>
+          <tbody>{rows.map((d) => { const on = pick[d.id] !== undefined; return (
+            <tr key={d.id}><td><input type="checkbox" aria-label={d.label} checked={on} onChange={() => toggle(d)} /></td><td>{d.label}{d.paid && <span className="small muted"> · marked paid, not seen at the bank yet</span>}</td><td>{fmtDate(d.date)}</td><td className="num">{money2(d.open)}</td>
+              <td className="num">{on && (d.part_ok ? <input className="input" style={{ width: 120, textAlign: 'right' }} inputMode="decimal" aria-label={`Amount for ${d.label}`} value={pick[d.id]} onChange={(e) => setPick((p) => ({ ...p, [d.id]: e.target.value }))} /> : money2(d.open))}</td></tr>) })}</tbody>
+        </table></div>
+        <div className={`callout ${left === 0 && chosen.length && !bad ? 'good' : 'warn'}`}>{!chosen.length ? `Tick what this ${out ? 'payment' : 'deposit'} covered. The amounts have to add up to ${money2(line)}.` : bad ? 'An amount is more than is left on that invoice, or is not a number.' : left === 0 ? `${chosen.length} ${out ? 'bill' : 'invoice'}${chosen.length === 1 ? '' : 's'}, adding up to the line exactly.` : left > 0 ? `${money2(left / 100)} of the line is still unaccounted for.` : `${money2(-left / 100)} more than the line.`}</div>
+        <p className="small muted" style={{ margin: 0 }}>{out ? 'Bills are paid whole. Each one still open is marked paid on this line’s date from this account.' : 'An invoice paid in part stays open for the rest, which can be matched to a later deposit.'}</p>
+      </>}
     </Modal>
   )
 }
