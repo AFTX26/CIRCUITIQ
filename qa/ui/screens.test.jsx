@@ -740,6 +740,14 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.change(v.container.querySelector('select[aria-label="Period"]'), { target: { value: 'last' } }); await shows(v, 'January 1 to December 31'); await waitFor(() => expect(v.container.querySelectorAll('.finchart rect.rev').length).toBe(12)); v.done()
     await see('pm', '/financials', ['Job profitability', 'Aging receivables']); await see('sched', '/financials', ['Not available'])
   })
+  it('Master Schedule: the week by crew, booked days, unassigned work at the side, and the detail panel', async () => {
+    const v = await open('owner', '/schedule'); await v.check(['Master Schedule', 'Unassigned work', 'Assign work', 'Assigned crew', 'Manpower', 'Today', 'Week', 'Day'])
+    await waitFor(() => expect(v.container.querySelectorAll('.sb-head .sb-day').length).toBe(7)); expect(v.container.querySelector('.sb-load').textContent).toMatch(/Booked \d of 5 days/)
+    expect(v.container.querySelector('.sbx.side')).toBeTruthy(); const un = v.container.querySelector('.msched-un'); expect(un.querySelectorAll('.un-card').length + (/(Every ready house)/.test(un.textContent) ? 1 : 0)).toBeGreaterThan(0)
+    const bar = v.container.querySelector('.sb-bar'); if (bar) { fireEvent.click(bar); await waitFor(() => expect(v.container.querySelector('.sbx.side.has-detail .sb-detail')).toBeTruthy()) }
+    click(v.container, 'Day'); await waitFor(() => expect(v.container.querySelectorAll('.sb-head .sb-day').length).toBe(1)); expect(v.container.querySelector('.sb-load')).toBeNull(); v.done()
+    await see('sched', '/schedule', ['Master Schedule', 'Unassigned work']); await see('est', '/schedule', ['Not available'])
+  })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up

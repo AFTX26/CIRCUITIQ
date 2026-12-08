@@ -578,3 +578,11 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 @media (max-width: 520px) { .fin-cost { grid-template-columns: 1fr; justify-items: center; } }
 .tbl.plain th { background: none; } .tbl.plain td, .tbl.plain th { padding-left: 6px; padding-right: 6px; } .tbl .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; } .tbl td.good { color: var(--good); }
 .fin-cost .tbl { min-width: 0; } .card:has(> .fin-cost) { overflow: hidden; }
+/* ---------- Master Schedule ---------- */
+.msched-body { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 14px; align-items: start; } .msched-cal { padding: 12px; min-width: 0; }
+.msched-un { display: grid; gap: 8px; padding: 14px; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; } .msched-un .card-head { margin-bottom: 2px; }
+.un-card { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 10px; color: var(--ink); background: var(--surface); } .un-card:hover { text-decoration: none; border-color: var(--blue); background: var(--sunken); }
+.cal-title { font-size: 16px; margin-left: 6px; }
+.sb-load { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-top: 2px; } .sb-load::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); margin-right: 5px; } .sb-load.some::before { background: #D97706; } .sb-load.full::before { background: var(--good); }
+@media (min-width: 1700px) { .sbx.side.has-detail { display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 14px; align-items: start; } .sbx.side.has-detail > * { grid-column: 1; } .sbx.side.has-detail > .sb-detail { grid-column: 2; grid-row: 1 / span 20; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; margin: 0; } }
+@media (max-width: 1100px) { .msched-body { grid-template-columns: minmax(0, 1fr); } .msched-un { position: static; max-height: none; order: 2; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } .msched-un .card-head, .msched-un > p { grid-column: 1 / -1; } }

@@ -19,6 +19,7 @@ const NAV = [
   ['/estimates', 'Estimates', Icon.estimate, ['owner', 'estimator', 'pm', 'accounting']],
   ['sect', 'Operations'],
   ['/jobs', 'Jobs', Icon.clients, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],
+  ['/schedule', 'Master schedule', Icon.calendar, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/board', 'Crew board', Icon.calendar, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/work-orders', 'Work orders', Icon.hardhat, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/crews', 'Crews', Icon.users, ['owner', 'pm', 'scheduler', 'accounting']],

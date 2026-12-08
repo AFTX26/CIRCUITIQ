@@ -14,7 +14,7 @@ const PALETTE = ['#3B5BDB', '#2B8A7E', '#D9822B', '#7048E8', '#D6453D', '#5C940D
 const PHASE = { rough: 'Rough-in', trim: 'Trim-out', other: 'Other work' }
 const LIVE = ['sent', 'accepted', 'date_proposed', 'scheduled', 'complete', 'rework']
 
-export function CrewTimeline({ from, days, canEdit }) {
+export function CrewTimeline({ from, days, canEdit, side }) {
   const toast = useToast(); const to = addDays(from, days - 1), today = todayISO()
   const [tick, setTick] = useState(0), [sel, setSel] = useState(null), [only, setOnly] = useState(''), [over, setOver] = useState(null), [busy, setBusy] = useState(false), [add, setAdd] = useState(false)
   const drag = useRef(null)
@@ -96,7 +96,7 @@ export function CrewTimeline({ from, days, canEdit }) {
   const drop = (e, row, d) => { e.preventDefault(); setOver(null); const g = drag.current; drag.current = null; if (!g) return; const b = all.find((x) => x.key === g.key); if (!b || row.kind !== (b.kind === 'schedule' ? 'employee' : 'crew')) return; move(b, addDays(d, -g.grab), row.id) }
 
   return (
-    <div className="stack gap-s">
+    <div className={`stack gap-s sbx ${side ? 'side' : ''} ${side && picked ? 'has-detail' : ''}`}>
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <select className="input" style={{ width: 230 }} aria-label="Which crews" value={only} onChange={(e) => setOnly(e.target.value)}>
           <option value="">All field crews</option>{kinds.map((k) => <option key={k} value={`k:${k}`}>{k} crews</option>)}{empRows.length > 0 && <option value="in-house">In-house employees</option>}
@@ -112,7 +112,7 @@ export function CrewTimeline({ from, days, canEdit }) {
         {!rows.length && <p className="muted" style={{ padding: 12, margin: 0 }}>No crews yet. Add crews under Crews, and set each one’s kind of work and headcount.</p>}
         {rows.map((r) => { const mine = inView.filter((b) => b.row === r.id), L = lanes(mine); return (
           <div key={r.id} className="sb-row" style={{ '--c': r.color, '--lanes': L.count }}>
-            <div className="sb-lab" style={{ gridRow: `1 / span ${L.count}` }}><i />{r.kind === 'crew' ? <Link to={`/crews/${r.id}`}><b>{r.name}</b></Link> : <b>{r.name}</b>}<span>{r.sub}</span></div>
+            <div className="sb-lab" style={{ gridRow: `1 / span ${L.count}` }}><i />{r.kind === 'crew' ? <Link to={`/crews/${r.id}`}><b>{r.name}</b></Link> : <b>{r.name}</b>}<span>{r.sub}</span>{days > 1 && (() => { const work = dayList.filter((d) => ![0, 6].includes(D(d).getDay())), n = work.filter((d) => mine.some((b) => b.counts && b.start <= d && d <= b.end)).length; return <em className={`sb-load ${n >= work.length ? 'full' : n ? 'some' : ''}`} title={`Booked ${n} of ${work.length} working days in view`}>Booked {n} of {work.length} days</em> })()}</div>
             {dayList.map((d, i) => <div key={d} className={`sb-cell ${d === today ? 'today' : ''} ${[0, 6].includes(D(d).getDay()) ? 'off' : ''} ${over === `${r.id}|${d}` ? 'over' : ''}`} style={{ gridColumn: i + 2, gridRow: `1 / span ${L.count}` }}
               onDragOver={canEdit ? (e) => { e.preventDefault(); if (over !== `${r.id}|${d}`) setOver(`${r.id}|${d}`) } : undefined} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, r, d)} />)}
             {mine.map((b) => { const a = Math.max(0, daysBetween(from, b.start)), z = Math.min(days - 1, daysBetween(from, b.end)); return (
