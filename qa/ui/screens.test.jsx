@@ -596,6 +596,20 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     expect(await one("select statement_balance::float as b, lines from bank_recons")).toEqual({ b: 2880, lines: 2 })
     await admin('delete from bank_recons'); await admin('delete from bank_txns'); await admin("update fin_accounts set opening_balance = 0, opening_date = null")
   })
+  it('estimate: quantities measured on the plans come in as lines', async () => {
+    const one = async (sql, a) => (await admin(sql, a))[0]
+    const { co } = await one("select company_id as co from profiles where email = 'owner@a.test'")
+    const lead = (await one("insert into leads (company_id, title) values ($1, 'Takeoff to estimate') returning id", [co])).id
+    const est = (await one("insert into estimates (company_id, lead_id, name) values ($1, $2, 'Takeoff to estimate') returning id", [co, lead])).id
+    await see('owner', `/estimates/${est}`, ['From the takeoff'])
+    await admin("insert into takeoff_sheets (company_id, lead_id, file_path, page, sheet_no) values ($1::uuid, $2::uuid, $1::text || '/leads/' || $2::text || '/p.pdf', 1, 'E1')", [co, lead])
+    await admin("insert into takeoff_marks (company_id, sheet_id, item_id, kind, points) select s.company_id, s.id, i.id, 'count', '[[5,5],[9,9],[12,12]]' from takeoff_sheets s join takeoff_items i on i.company_id = s.company_id and i.name = 'Receptacles' where s.lead_id = $1", [lead])
+    const v = await open('owner', `/estimates/${est}`); await shows(v, 'From the takeoff'); click(v.container, 'From the takeoff')
+    const d = await dialog(); await waitFor(() => expect(d.textContent).toContain('Receptacles')); expect(d.textContent).toContain('3 EA'); expect(d.textContent).toContain('Open the takeoff')
+    fireEvent.change(d.querySelector('select[aria-label="Where Receptacles goes"]'), { target: { value: 'new' } }); click(d, 'Use 1 quantity')
+    await waitFor(() => expect([...v.container.querySelectorAll('input')].some((i) => i.value === 'Receptacles')).toBe(true)); expect([...v.container.querySelectorAll('input')].some((i) => i.value === '3')).toBe(true); v.done(); cleanup()
+    await admin('delete from takeoff_sheets where lead_id = $1', [lead]); await admin('delete from estimates where id = $1', [est]); await admin('delete from leads where id = $1', [lead])
+  })
   it('every home page has the work map and a calendar by day, week and month', async () => {
     await admin("insert into schedule_items (company_id, employee_id, job_id, work_date, task) select p.company_id, p.id, $1, (now() at time zone 'America/Chicago')::date, 'Calendar test task' from profiles p where p.role = 'employee' and p.full_name like 'Manny%'", [ID.job])
     let v = await open('owner', '/'); await shows(v, 'Work map and schedule'); await shows(v, 'Calendar test task')

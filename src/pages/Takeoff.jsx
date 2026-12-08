@@ -59,8 +59,9 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const wrap = useRef(null), canvas = useRef(null), undo = useRef([]), shift = useRef(false), pan = useRef(null), renderTask = useRef(null)
 
   // ---------------------------------------------------------------- the plan
+  const wantPage = useRef(null)   // the page to land on when the plan file changes (going to a revision)
   useEffect(() => {
-    let live = true, task; setDoc(null); setDocErr(''); setPage(1); setZoom(0); setSize(null)
+    let live = true, task; setDoc(null); setDocErr(''); setPage(wantPage.current || 1); wantPage.current = null; setZoom(0); setSize(null)
     fileUrl(file.path).then((url) => pdfjs().then((lib) => { task = lib.getDocument({ url, isEvalSupported: false }); return task.promise }))
       .then((d) => live && setDoc(d), (e) => live && setDocErr(/pdf/i.test(file.name) ? `The plan couldn’t be opened. ${e?.message || ''}` : 'Takeoff works on PDF plans. Upload the plan as a PDF.'))
     return () => { live = false; task?.destroy?.() }
@@ -126,6 +127,17 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const itemById = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items])
   const live = items.filter((i) => i.active)
   const sheetMarks = sheet?.id ? marks.filter((m) => m.sheet_id === sheet.id) : []
+  // plan revisions: the sheet this one replaced, and how each quantity changed between the two
+  const [revAsk, setRevAsk] = useState(false), [goTo, setGoTo] = useState(null)
+  const prevSheet = sheet?.prev_sheet_id ? sheets.find((x) => x.id === sheet.prev_sheet_id) : null
+  const revChanges = useMemo(() => {
+    if (!prevSheet) return []
+    const a = totals(marks.filter((m) => m.sheet_id === prevSheet.id), [{ ...prevSheet, superseded: false }], items), b = totals(marks.filter((m) => m.sheet_id === sheet.id), sheets, items)
+    return items.map((it) => ({ it, was: a[it.id]?.marks ? a[it.id].result : null, now: b[it.id]?.marks ? b[it.id].result : null })).filter((x) => x.was || x.now)
+  }, [prevSheet, sheet, marks, sheets, items])
+  useEffect(() => { if (!goTo) return; const f = data.files.find((x) => x.path === goTo.path); if (f) { if (f.path !== file.path) { wantPage.current = goTo.page; setFile(f) } else { setPage(goTo.page); setZoom(0) } } setGoTo(null) }, [goTo, data.files])   // eslint-disable-line react-hooks/exhaustive-deps
+  const revise = async (v) => { setBusy(true); const ok = await act(toast, () => rpc('takeoff_revise', { p_sheet: sheet.id, p: v }), 'Marks carried over to the revision. Re-measure only what changed.'); setBusy(false); if (ok) { setRevAsk(false); reload(); setGoTo({ path: v.file_path, page: v.page }) } }
+  const undoRevision = async () => { if (!(await askConfirm({ title: 'Take this revision back?', message: 'The revised sheet and the marks on it are removed, and the earlier sheet counts again.', confirmLabel: 'Take it back' }))) return; setBusy(true); const ok = await act(toast, () => rpc('takeoff_revise_undo', { p_sheet: sheet.id }), 'Revision taken back'); setBusy(false); if (ok) { if (prevSheet) setGoTo({ path: prevSheet.file_path, page: prevSheet.page }); reload() } }
   const jobTotals = useMemo(() => totals(marks, sheets, items), [marks, sheets, items])
   const sheetTotals = useMemo(() => totals(sheetMarks, sheets, items), [sheetMarks, sheets, items])
   const itemFor = (kind) => itemById[active[kind]] || live.find((i) => i.kind === kind) || null
@@ -346,7 +358,9 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
             <ol>{fileSheets.map((s) => { const n = s.id ? marks.filter((m) => m.sheet_id === s.id && !isSuggested(m)).length : 0; return (
               <li key={s.page}><button className={`tw-sheet ${s.page === page ? 'on' : ''}`} onClick={() => { setPage(s.page); setZoom(0) }}>
                 <Thumb doc={doc} k={`${file.path}:${s.page}`} page={s.page} />
-                <span><b>{sheetName(s)}</b><span className="small">{s.title}</span><span className="small faint">{s.scale ? cleanLabel(s.scale_label) : 'No scale'}{n ? ` · ${n} marked` : ''}</span></span></button></li>) })}</ol>
+                <span><b>{sheetName(s)}{s.rev_label && <i className="tw-rev">{s.rev_label}</i>}{s.superseded && <i className="tw-rev old">Replaced</i>}</b><span className="small">{s.title}</span><span className="small faint">{s.scale ? cleanLabel(s.scale_label) : 'No scale'}{n ? ` · ${n} marked` : ''}</span></span></button></li>) })}</ol>
+            {can && sheet?.id && !sheet.superseded && <button className="btn small" onClick={() => setRevAsk(true)}>New revision of this sheet…</button>}
+            {can && sheet?.prev_sheet_id && !sheet.superseded && <button className="btn small ghost" disabled={busy} onClick={undoRevision}>Take this revision back</button>}
           </aside>)}
 
         <div className="tw-stage">
@@ -368,6 +382,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
           </main>
           {sheet && can && doc && !scaled && tool !== 'calibrate' && <div className="tw-banner">No scale on this sheet yet. Counts work now; for lengths and areas, pick the scale or <button className="link-btn" onClick={startCalibrate}>calibrate it</button>.</div>}
           {sheet && can && scaled && paper?.small && sheet.scale_method !== 'calibrated' && <div className="tw-banner warn">This page is {paper.name}, which is usually a reduced print. A written scale may measure wrong; <button className="link-btn" onClick={startCalibrate}>calibrate it</button> from a known dimension.</div>}
+          {sheet?.superseded && <div className="tw-banner warn">This sheet was replaced by a newer revision. Its marks are kept for reference and don’t count in the totals.</div>}
           {!can && <div className="tw-banner">You can look at this takeoff. Measuring is for the office and whoever is assigned the pre-work walk.</div>}
           {find && <div className="tw-find" role="group" aria-label="Find all like this"><div><b>Find all like this</b> <span className="small">· {itemById[find.itemId]?.name}</span></div>
             <p className="small" style={{ margin: 0 }}>{find.busy ? 'Looking over the whole sheet…' : 'The dashed box should hold one whole symbol. Click a clean one on the plan to use it instead.'}</p>
@@ -385,6 +400,8 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
             {suggestions.length > 0 && <Review suggestions={suggestions} itemById={itemById} sheets={sheets} current={reviewAt} can={can} onPick={(m) => { setReviewAt(m.id); const sh = sheets.find((x) => x.id === m.sheet_id); if (sh && sh.page !== page && sh.file_path === file.path) { setPage(sh.page); setZoom(0) } }} onDecide={decide} />}
             <div className="tw-tot-head"><b>Items</b><span className="small muted">this sheet · whole job</span></div>
             {!used.length && <p className="small muted">Pick an item below, then measure it on the plan. Each item has a name and color you reuse on every sheet and job.</p>}
+            {prevSheet && revChanges.length > 0 && <div className="tw-revbox"><b>Changes from {prevSheet.rev_label || 'the earlier sheet'} to {sheet.rev_label || 'this revision'}</b>
+              <ul>{revChanges.map(({ it, was, now }) => { const d = (now?.qty || 0) - (was?.qty || 0), u = (now || was).unit; return <li key={it.id}><span>{it.name}</span><span className={Math.abs(d) < 0.005 ? 'faint' : d > 0 ? 'good' : 'bad'}>{Math.abs(d) < 0.005 ? 'no change' : `${fmtQty(was?.qty || 0, u)} → ${fmtQty(now?.qty || 0, u)}`}</span></li> })}</ul></div>}
             <ItemList list={used} {...{ jobTotals, sheetTotals, active, tool, can, hidden, setHidden }} canItems={data.can_items} onUse={(it) => { setActive((a) => ({ ...a, [it.kind]: it.id })); if (can && tool !== it.kind) pickTool(it.kind) }} onEdit={setItemEdit} />
             {unused.length > 0 && <><div className="tw-tot-head" style={{ marginTop: 6 }}><b className="small">Not measured yet</b></div>
               <ItemList list={unused} {...{ jobTotals, sheetTotals, active, tool, can, hidden, setHidden }} canItems={data.can_items} onUse={(it) => { setActive((a) => ({ ...a, [it.kind]: it.id })); if (can && tool !== it.kind) pickTool(it.kind) }} onEdit={setItemEdit} /></>}
@@ -405,6 +422,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
       {calib && <CalibModal onClose={() => { setCalib(null); setTool('select') }} onSet={async (ft) => { const d = dist(calib[0], calib[1]); if (await saveSheet({ scale: ft / d, scale_label: `Calibrated (${fmtFeet(ft)})`, scale_method: 'calibrated' }, 'Scale calibrated for this sheet')) { setCalib(null); setTool('select') } }} />}
       {zoneAsk && sheet && <ZoneModal sheet={sheet} onClose={() => { setZoneAsk(null); setTool('select') }} onSave={async (sc) => { if (await saveSheet({ zones: [...(sheet.zones || []), { ...zoneAsk, scale: sc.scale, label: sc.label }] }, `Detail set to ${sc.label}`)) { setZoneAsk(null); setTool('select') } }}
         onRemove={(i) => saveSheet({ zones: (sheet.zones || []).filter((_, k) => k !== i) }, 'Detail removed')} />}
+      {revAsk && sheet && <ReviseModal sheet={sheet} files={data.files} busy={busy} onClose={() => setRevAsk(false)} onSave={revise} />}
       {labelEdit && sheet && <LabelModal sheet={sheet} onClose={() => setLabelEdit(false)} onSave={async (v) => { if (await saveSheet(v, 'Sheet renamed')) setLabelEdit(false) }} />}
       {itemEdit && <ItemModal item={itemEdit} onClose={() => setItemEdit(null)} onSaved={(it) => { setItems((all) => (all.some((x) => x.id === it.id) ? all.map((x) => (x.id === it.id ? it : x)) : [...all, it])); setActive((a) => ({ ...a, [it.kind]: it.id })); setItemEdit(null) }} toast={toast} />}
     </div>
@@ -552,4 +570,28 @@ function Review({ suggestions, itemById, sheets, current, can, onPick, onDecide 
         </div>))}
       <p className="small faint" style={{ margin: '4px 2px' }}>Suggestions show dashed on the plan and don’t count in totals, exports or the material sheet until accepted. A accepts, R rejects.</p>
     </div>)
+}
+
+// A revised sheet from the designer: which plan and page it is. The scale, detail boxes and marks carry over.
+function ReviseModal({ sheet, files, busy, onClose, onSave }) {
+  const next = (() => { const m = /([A-Z])$/.exec(sheet.rev_label || ''); return m && m[1] !== 'Z' ? `Rev ${String.fromCharCode(m[1].charCodeAt(0) + 1)}` : 'Rev B' })()
+  const other = files.find((f) => f.path !== sheet.file_path) || files[0]
+  const [f, setF] = useState({ file_path: other.path, page: other.path === sheet.file_path ? sheet.page + 1 : sheet.page, rev_label: next })
+  const [pages, setPages] = useState(null)   // how many pages the chosen plan has, so a page that isn't there can't be picked
+  useEffect(() => {
+    let live = true, task; setPages(null)
+    fileUrl(f.file_path).then((url) => pdfjs().then((lib) => { task = lib.getDocument({ url, isEvalSupported: false }); return task.promise })).then((d) => { if (live) setPages(d.numPages); task?.destroy?.() }, () => live && setPages(0))
+    return () => { live = false }
+  }, [f.file_path])
+  const same = f.file_path === sheet.file_path && Number(f.page) === sheet.page, ok = Number.isInteger(Number(f.page)) && Number(f.page) >= 1 && !same && pages > 0 && Number(f.page) <= pages
+  return (
+    <Modal title={`New revision of ${sheetName(sheet)}`} onClose={onClose} footer={<button className="btn primary" disabled={busy || !ok} onClick={() => onSave({ ...f, page: Number(f.page) })}>Carry the takeoff over</button>}>
+      <p style={{ margin: 0 }}>Pick the revised page. This sheet’s scale, detail boxes and every mark are copied onto it, so you only re-measure what changed. This sheet stays for reference and stops counting.</p>
+      <Field label="Revised plan"><select className="input" value={f.file_path} onChange={(e) => setF({ ...f, file_path: e.target.value })}>{files.map((x) => <option key={x.id} value={x.path}>{x.name}</option>)}</select></Field>
+      <div className="form"><Field label="Page in that plan" hint={pages == null ? 'opening the plan…' : pages ? `it has ${pages} page${pages === 1 ? '' : 's'}` : 'this plan couldn’t be opened'}><input className="input" inputMode="numeric" value={f.page} onChange={(e) => setF({ ...f, page: e.target.value })} /></Field>
+        <Field label="Call it"><input className="input" value={f.rev_label} onChange={(e) => setF({ ...f, rev_label: e.target.value })} placeholder="Rev B" /></Field></div>
+      {same && <p className="small bad" style={{ margin: 0 }}>That is this same page. Upload the revised plan to the job’s plans first, then pick it here.</p>}
+      <p className="small muted" style={{ margin: 0 }}>The revised page should be the same sheet size as this one, so the marks land in the same place. If the drawing moved on the page, move the marks after.</p>
+    </Modal>
+  )
 }

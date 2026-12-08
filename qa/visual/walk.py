@@ -65,6 +65,19 @@ async def main():
         d = await dl.value; assert d.suggested_filename.endswith('.pdf') and 'takeoff' in d.suggested_filename; await d.save_as(f'{out}/marked.pdf')
         await pg.wait_for_selector('.toast:has-text("saved to the job")', timeout=20000)
         await pg.screenshot(path=f'{out}/takeoff-calibrated.png')
+        # a plan revision: the marks carry to the revised sheet, the totals stay the same, the old sheet stops counting
+        before = re.sub(r'\s+', ' ', await pg.inner_text('.tw-items'))
+        await pg.click('.tw-sheets button:has-text("New revision of this sheet")'); await pg.wait_for_selector('[role=dialog]:has-text("it has 1 page")', timeout=20000)
+        assert await pg.input_value('[role=dialog] input >> nth=1') == 'Rev B'
+        await pg.click('[role=dialog] button:has-text("Carry the takeoff over")'); await pg.wait_for_selector('.toast:has-text("carried over")', timeout=20000)
+        await pg.wait_for_selector('.tw-sheets .tw-rev:has-text("Rev B")', timeout=20000); await pg.wait_for_selector('.tw-revbox', timeout=20000)
+        box = await pg.inner_text('.tw-revbox'); assert 'no change' in box and '→' not in box, f'nothing changed yet between the revisions: {box}'
+        after = re.sub(r'\s+', ' ', await pg.inner_text('.tw-items')); assert after == before, f'the totals are the same after carrying over:\n{before}\n{after}'
+        await pg.wait_for_selector('.tw-page svg polygon, .tw-page svg polyline, .tw-page svg circle', state='attached', timeout=20000)
+        await pg.screenshot(path=f'{out}/takeoff-revision.png')
+        await pg.select_option('.tw-sheets select', label='Electrical plan.pdf'); await pg.wait_for_selector('.tw-banner:has-text("replaced by a newer revision")', timeout=20000)
+        assert await pg.locator('.tw-sheets .tw-rev.old').count() == 1 and await pg.locator('.tw-sheets button:has-text("New revision of this sheet")').count() == 0
+        await pg.select_option('.tw-sheets select', label='Electrical plan Rev B.pdf'); await pg.wait_for_selector('.tw-sheets button:has-text("Take this revision back")', timeout=20000)
         await pg.goto(f'http://localhost:4188/jobs/{job}?tab=walk', wait_until='networkidle')
         await pg.wait_for_selector('.sheet canvas', timeout=20000); await pg.wait_for_timeout(1200)
         box = await pg.locator('.sheet').bounding_box()

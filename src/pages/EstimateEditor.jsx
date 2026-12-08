@@ -1,7 +1,7 @@
 // One estimate: square feet under roof, lines priced from assemblies, the bid recap, scope, and the proposal link.
 // The totals shown while typing come from lib/estimate.js; the stored total is recalculated by the database on save.
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
 import { Loading, Status } from '../components/forms'
 import { BackLink, CopyLink, Field, Icon, Modal, askConfirm, useToast } from '../components/ui'
@@ -18,6 +18,7 @@ const num = (v) => { const n = parseNum(v); return Number.isFinite(n) ? n : 0 }
 
 export function EstimateEditor() {
   const { id } = useParams(); const s = useSession(); const toast = useToast(); const nav = useNavigate()
+  const [fromTk, setFromTk] = useState(false)
   const [est, setEst] = useState(null); const [lines, setLines] = useState([]); const [gone, setGone] = useState([]); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false)
   const [pick, setPick] = useState(''); const [pickQty, setPickQty] = useState('1'); const [jobAsk, setJobAsk] = useState(false)
   const { data, loading, error, reload } = useLoad(async () => {
@@ -40,6 +41,15 @@ export function EstimateEditor() {
     const a = data.assemblies.find((x) => x.id === pick); if (!a) return
     addLine({ assembly_id: a.id, description: a.name, phase: a.phase, unit: a.unit, material_cost: a.material_cost, labor_hours: a.labor_hours, cost_code_id: a.cost_code_id, qty: num(pickQty) || 1 })
     setPick(''); setPickQty('1')
+  }
+  const tkOwner = est?.job_id || est?.lead_id
+  const useTakeoff = (picks) => {
+    for (const { t, to } of picks) {
+      if (to === 'new') addLine({ description: t.name, qty: t.qty, unit: t.unit.toLowerCase(), phase: ['rough', 'trim'].includes(t.phase) ? t.phase : 'rough' })
+      else if (to.startsWith('a:')) { const a = data.assemblies.find((x) => x.id === to.slice(2)); if (a) addLine({ assembly_id: a.id, description: a.name, phase: a.phase, unit: a.unit, material_cost: a.material_cost, labor_hours: a.labor_hours, cost_code_id: a.cost_code_id, qty: t.qty }) }
+      else if (to.startsWith('l:')) setLine(Number(to.slice(2)), 'qty', t.qty)
+    }
+    setFromTk(false); toast(`${picks.length} quantit${picks.length === 1 ? 'y' : 'ies'} brought in from the takeoff. Save the estimate to keep ${picks.length === 1 ? 'it' : 'them'}.`)
   }
   const removeLine = (i) => { const l = lines[i]; if (l.id) setGone((g) => [...g, l.id]); setLines((x) => x.filter((_, j) => j !== i)); setDirty(true) }
   const save = async () => {
@@ -109,6 +119,7 @@ export function EstimateEditor() {
         </div>
       </div>
 
+      {fromTk && <FromTakeoff owner={tkOwner} lines={lines} assemblies={data.assemblies} onClose={() => setFromTk(false)} onUse={useTakeoff} />}
       <div className="card">
         <div className="card-head"><h2>Takeoff and pricing</h2>
           {canEdit && <div className="row">
@@ -116,6 +127,7 @@ export function EstimateEditor() {
             <input className="input num" style={{ width: 80 }} inputMode="decimal" value={pickQty} onChange={(e) => setPickQty(e.target.value)} aria-label="Quantity" />
             <button className="btn" disabled={!pick} onClick={addAssembly}>Add</button>
             <button className="btn ghost" onClick={() => addLine({})}>{Icon.plus}Blank line</button>
+            {tkOwner && <button className="btn ghost" onClick={() => setFromTk(true)}>From the takeoff</button>}
           </div>}
         </div>
         {!lines.length ? <p className="muted">No lines yet. Add device and fixture counts from your assemblies{data.assemblies.length ? '' : ' (set them up under Settings › Lists)'}.</p> : (
@@ -175,5 +187,32 @@ export function EstimateEditor() {
         </Modal>
       )}
     </div>
+  )
+}
+
+// Quantities measured on the plans (migration 0036), brought into the estimate: each one becomes a line from an
+// assembly, a plain line, or the quantity of a line already here.
+function FromTakeoff({ owner, lines, assemblies, onClose, onUse }) {
+  const { data, loading, error } = useLoad(() => rpc('takeoff_totals', { p_job: owner }), [owner])
+  const [to, setTo] = useState({})
+  const guess = (t) => { const n = t.name.toLowerCase().replace(/s$/, ''); const i = lines.findIndex((l) => (l.description || '').toLowerCase().includes(n)); if (i >= 0) return `l:${i}`; const a = assemblies.find((x) => x.name.toLowerCase().includes(n)); return a ? `a:${a.id}` : '' }
+  useEffect(() => { if (data) setTo(Object.fromEntries(data.map((t) => [t.item_id, guess(t)]))) }, [data])   // eslint-disable-line react-hooks/exhaustive-deps
+  const picks = (data || []).filter((t) => to[t.item_id]).map((t) => ({ t, to: to[t.item_id] }))
+  return (
+    <Modal wide title="Bring quantities in from the takeoff" onClose={onClose} footer={<button className="btn primary" disabled={!picks.length} onClick={() => onUse(picks)}>Use {picks.length || ''} quantit{picks.length === 1 ? 'y' : 'ies'}</button>}>
+      {loading || error ? <Loading error={error} /> : !data.length ? <p className="muted" style={{ margin: 0 }}>Nothing has been measured on the plans yet. <Link to={`/takeoff/${owner}`}>Open the takeoff</Link> to count devices and measure runs, then come back.</p> : <>
+        <p className="small muted" style={{ margin: 0 }}>These are the totals measured on the plans. Choose where each one goes; leave the ones you don’t want. <Link to={`/takeoff/${owner}`}>Open the takeoff</Link></p>
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th>Measured</th><th className="num">Quantity</th><th>Goes to</th></tr></thead>
+          <tbody>{data.map((t) => <tr key={t.item_id}><td><strong>{t.name}</strong>{t.unscaled > 0 && <div className="small bad">{t.unscaled} on a sheet with no scale, not counted</div>}</td><td className="num">{Number(t.qty).toLocaleString('en-US', { maximumFractionDigits: 2 })} {t.unit}</td>
+            <td><select className="input" aria-label={`Where ${t.name} goes`} value={to[t.item_id] || ''} onChange={(e) => setTo((o) => ({ ...o, [t.item_id]: e.target.value }))}>
+              <option value="">Don’t use</option><option value="new">A new line named “{t.name}”</option>
+              {lines.length > 0 && <optgroup label="The quantity of a line already here">{lines.map((l, i) => <option key={i} value={`l:${i}`}>{l.description || `Line ${i + 1}`} (now {Number(l.qty)})</option>)}</optgroup>}
+              {assemblies.length > 0 && <optgroup label="A new line from an assembly">{assemblies.map((a) => <option key={a.id} value={`a:${a.id}`}>{a.category ? `${a.category}: ` : ''}{a.name}</option>)}</optgroup>}
+            </select></td></tr>)}</tbody>
+        </table></div>
+        <p className="small faint" style={{ margin: 0 }}>Square feet under roof come from the takeoff separately, through the sizes above. Bringing a quantity in again later replaces the line’s quantity; it does not add to it.</p>
+      </>}
+    </Modal>
   )
 }
