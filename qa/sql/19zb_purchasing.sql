@@ -39,6 +39,8 @@ begin
     perform t.refused(format($q$select po_save('{"id":"%s","vendor_id":"%s","lines":[{"description":"x","qty":1}]}')$q$, po, ven), 'once something is in, the lines are fixed');
     perform t.refused(format($q$select po_set_status(%L, 'canceled')$q$, po), 'and it can''t be canceled');
     perform t.refused(format($q$select po_bill(%L, '{"number":"A1"}')$q$, po), 'the scheduler can''t enter the bill');
+    perform t.ok((select count(*) = 0 from job_po_committed(job)), 'and sees no committed cost');
+    perform t.as_user(u_p); perform t.ok((select committed = 1050 from job_po_committed(job)) and (select count(*) = 1 from job_po_committed() where job_id = job), 'the placed order commits its 1,050 to the job');
     -- the bill for what came in
     perform t.as_user(u_a);
     b := po_bill(po, jsonb_build_object('number', 'INV-100', 'bill_date', current_date, 'extra', 12.5));
@@ -53,12 +55,14 @@ begin
     perform t.as_user(u_a); b2 := po_bill(po, jsonb_build_object('number', 'INV-101'));
     j := po_get(po);
     perform t.ok((j->>'billed')::numeric = 1062.50 and (j->>'received_value')::numeric = 1050 and jsonb_array_length(j->'bills') = 2 and (j->'lines'->0->>'billed_qty')::numeric = 10, 'a second bill covers the rest: ordered, received and billed can be compared');
+    perform t.ok((select committed = 0 and orders = 1 from job_po_committed(job)), 'fully billed, the order commits nothing more to the job');
     perform t.refused(format($q$select po_receipt_undo(%L)$q$, r), 'a billed receipt can''t be taken back');
     perform bill_undo(b2, true);
     perform t.as_admin(); perform t.ok((select billed_qty = 4 from po_lines where id = l1) and (select billed_qty = 100 from po_lines where id = l2), 'voiding the second bill gives back just its quantities');
     perform t.as_user(u_s); perform po_receipt_undo(r);
     perform t.ok(po_get(po)->>'status' = 'partial', 'then the receipt can be taken back, and the order is partly in again');
     perform po_set_status(po, 'closed'); perform t.ok(po_get(po)->>'status' = 'closed', 'an order can be closed short');
+    perform t.as_user(u_p); perform t.ok((select count(*) = 0 from job_po_committed(job)), 'a closed order commits nothing'); perform t.as_user(u_s);
     perform t.refused(format($q$select po_receive(%L, '[{"line_id":"%s","qty":1}]')$q$, po, l1), 'a closed order takes no more');
     perform po_set_status(po, 'open'); perform t.ok(po_get(po)->>'status' = 'partial', 'and opened again');
     -- a bill typed in by hand can be tied to an order from the same vendor

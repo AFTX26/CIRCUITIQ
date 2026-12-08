@@ -27,9 +27,9 @@ export function Jobs() {
     const [jobs, customers, people] = await Promise.all([q(db('job_directory').select('*').order('number', { ascending: false })), q(db('customers').select('id, name').eq('active', true).order('name')),
       q(db('profiles').select('id, full_name, email').in('role', ['owner', 'pm']).eq('active', true))])
     // money for the roles that see it; crew assignments and dates for the roles that can open work orders
-    const [costs, wos, crews] = await Promise.all([s.is('owner', 'pm', 'accounting') ? rpc('job_costing').catch(() => []) : [],
+    const [costs, pos, wos, crews] = await Promise.all([s.is('owner', 'pm', 'accounting') ? rpc('job_costing').catch(() => []) : [], s.is('owner', 'pm', 'accounting') ? rpc('job_po_committed', { p_job: null }).catch(() => []) : [],
       ...(s.is('owner', 'pm', 'scheduler', 'accounting') ? [q(db('work_orders').select('id, job_id, number, phase, status, crew_id, scheduled_start, scheduled_end, target_start, target_end').order('number')).then((rows) => rows.filter((w) => !['void', 'declined', 'expired', 'draft'].includes(w.status))), q(db('crews').select('id, name'))] : [null, []])])
-    return { jobs, customers, people, costs, wos, crews }
+    return { jobs, customers, people, costs, pos, wos, crews }
   }, [])
   if (loading || error) return <Loading error={error} />
   const rows = data.jobs.filter((j) => (show === 'all' ? true : show === 'open' ? !['closed', 'canceled'].includes(j.status) : j.status === show)
@@ -37,10 +37,11 @@ export function Jobs() {
   const groups = Object.values(rows.reduce((o, j) => { (o[j.customer_id || ''] ||= { id: j.customer_id, name: j.customer_name || 'No customer', jobs: [] }).jobs.push(j); return o }, {})).sort((a, b) => (!a.id) - (!b.id) || a.name.localeCompare(b.name))
   const subs = [...new Set(data.jobs.map((j) => j.subdivision).filter(Boolean))].sort()
   const cost = Object.fromEntries((data.costs || []).map((c) => [c.job_id, c])), crew = Object.fromEntries(data.crews.map((c) => [c.id, c.name])), money = data.costs?.length > 0, ops = !!data.wos
+  const onOrder = Object.fromEntries((data.pos || []).map((p) => [p.job_id, p.committed]))
   const wosOf = (id) => (data.wos || []).filter((w) => w.job_id === id)
   // estimated profit: the contract less the estimated expenses (the job's budget from its estimate); once costs spent
   // and committed have passed the budget, they are the better estimate, so they are used instead
-  const est = (id) => { const c = cost[id]; if (!c) return null; const n = (v) => Number(v) || 0, budget = n(c.budget_total), running = n(c.actual_total) + n(c.committed_sub), expenses = Math.max(budget, running)
+  const est = (id) => { const c = cost[id]; if (!c) return null; const n = (v) => Number(v) || 0, budget = n(c.budget_total), running = n(c.actual_total) + n(c.committed_sub) + n(onOrder[id]), expenses = Math.max(budget, running)
     return { contract: n(c.contract_amount), expenses, profit: n(c.contract_amount) - expenses, over: budget > 0 && running > budget, none: !budget && !running } }
   const when = (w) => (w.scheduled_start ? `${fmtDate(w.scheduled_start)}${w.scheduled_end && w.scheduled_end !== w.scheduled_start ? ` to ${fmtDate(w.scheduled_end)}` : ''}` : w.target_start ? `${fmtDate(w.target_start)} (target)` : 'No date yet')
   const create = async (v) => { const [j] = await q(db('jobs').insert(v).select('id')); nav(`/jobs/${j.id}`) }

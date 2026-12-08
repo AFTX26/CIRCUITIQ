@@ -172,17 +172,17 @@ function Overview({ j, data, reload }) {
 function Costs({ j }) {
   const [tick, setTick] = useState(0)
   const { data, loading, error } = useLoad(async () => {
-    const [sum, phases, codes, lines] = await Promise.all([rpc('job_costing', { p_job: j.id }), rpc('job_cost_by_phase', { p_job: j.id }), q(db('cost_codes').select('id, code, name').eq('active', true).order('code')), q(db('job_budget_lines').select('labor_amount, sub_amount, material_amount, other_amount').eq('job_id', j.id))])
-    return { c: sum[0], phases, codes, lines }
+    const [sum, phases, codes, lines, po] = await Promise.all([rpc('job_costing', { p_job: j.id }), rpc('job_cost_by_phase', { p_job: j.id }), q(db('cost_codes').select('id, code, name').eq('active', true).order('code')), q(db('job_budget_lines').select('labor_amount, sub_amount, material_amount, other_amount').eq('job_id', j.id)), rpc('job_po_committed', { p_job: j.id }).catch(() => [])])
+    return { c: sum[0], phases, codes, lines, po: po[0] || null }
   }, [j.id, tick])
   if (loading || error) return <Loading error={error} />
   const { c, phases, codes } = data; const code = Object.fromEntries(codes.map((x) => [x.id, `${x.code} ${x.name}`])); const codeOpts = codes.map((x) => [x.id, `${x.code} ${x.name}`])
-  const n = (v) => Number(v) || 0, bud = (k) => data.lines.reduce((t, l) => t + n(l[k]), 0)
+  const n = (v) => Number(v) || 0, bud = (k) => data.lines.reduce((t, l) => t + n(l[k]), 0), onOrder = n(data.po?.committed)
   // by kind of cost: what was budgeted, what is promised to crews but not yet approved, what has been spent,
   // and a forecast that assumes the rest of the budget gets used (or the overrun stands if it is already past it)
   // labor is one line: a house budgeted as in-house labor is often done by a crew instead, and the two stand in for each other
   const kinds = [['Labor', `In-house ${money2(n(c.actual_labor))} from the time clock · crews ${money2(n(c.actual_sub))} approved; accepted work orders are committed`, bud('labor_amount') + bud('sub_amount'), n(c.committed_sub), n(c.actual_labor) + n(c.actual_sub)],
-    ['Materials', 'Bills and receipts coded to this job', bud('material_amount'), 0, n(c.actual_material)], ['Other', 'Permits, fees, equipment and anything else', bud('other_amount'), 0, n(c.actual_other)]]
+    ['Materials', onOrder ? `Bills and receipts coded to this job · ${money2(onOrder)} on ${data.po.orders} purchase order${data.po.orders === 1 ? '' : 's'} not billed yet` : 'Bills and receipts coded to this job', bud('material_amount'), onOrder, n(c.actual_material)], ['Other', 'Permits, fees, equipment and anything else', bud('other_amount'), 0, n(c.actual_other)]]
     .map(([name, sub, budget, committed, actual]) => { const toGo = Math.max(0, budget - committed - actual), forecast = committed + actual + toGo; return { name, sub, budget, committed, actual, toGo, forecast, variance: budget - forecast } })
   const tot = (k) => kinds.reduce((t, r) => t + r[k], 0), contract = n(c.contract_amount), forecast = tot('forecast'), profit = contract - forecast, pc = (a, b) => (b ? Math.round(1000 * a / b) / 10 : 0)
   const neg = (v) => (v < 0 ? `-${money2(Math.abs(v))}` : money2(v))
@@ -192,7 +192,7 @@ function Costs({ j }) {
       <div className="tiles six cost-six">
         <Fig icon={Icon.estimate} tone="green" k="Contract" v={money2(contract)} sub="With approved change orders" />
         <Fig icon={Icon.file} tone="blue" k="Budget" v={money2(tot('budget'))} sub={tot('budget') ? `${pc(tot('budget'), contract)}% of contract` : 'No budget lines yet'} />
-        <Fig icon={Icon.hardhat} tone={c.over_budget ? 'red' : 'amber'} k="Actual cost" v={money2(tot('actual'))} sub={`${money2(tot('committed'))} more committed to crews`} bad={c.over_budget} />
+        <Fig icon={Icon.hardhat} tone={c.over_budget ? 'red' : 'amber'} k="Actual cost" v={money2(tot('actual'))} sub={`${money2(tot('committed'))} more committed to crews${onOrder ? ' and on order' : ''}`} bad={c.over_budget} />
         <Fig icon={Icon.receipt} tone="amber" k="Forecast cost" v={money2(forecast)} sub={tot('toGo') ? `${money2(tot('toGo'))} of budget still to spend` : 'Nothing left in the budget'} />
         <Fig icon={Icon.chart} tone={profit < 0 ? 'red' : 'green'} k="Projected profit" v={neg(profit)} sub="Contract less forecast cost" bad={profit < 0} />
         <Fig icon={Icon.fees} tone={profit < 0 ? 'red' : 'violet'} k="Projected margin" v={contract ? `${pc(profit, contract)}%` : '—'} sub={`Billed ${money2(c.billed)} · received ${money2(c.received)}`} bad={profit < 0} />
