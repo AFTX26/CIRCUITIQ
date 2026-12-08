@@ -72,7 +72,7 @@ describe('owner', () => {
     await see('owner', '/jobs', ['J-1', 'Lot 14 Sage Meadow', '2,650'])
     const v = await open('owner', `/jobs/${ID.job}`)
     await v.check(['J-1 Lot 14 Sage Meadow', 'Final', '$3,486.94', 'Locked', 'WO-1 · Rough Riders', 'WO-2 · Trim Team', 'Ready since'])
-    await v.tab('Costs', ['Cost per sq ft', '$340.00', '$1,300.00', '$795.00', '$2,835.00', '$400.00', 'This job’s cost has passed its budget', 'Wire and boxes'])
+    await v.tab('Costs', ['Cost per sq ft', 'Budget by kind of cost', 'Forecast cost', 'Projected profit', 'Projected margin', 'Estimate to complete', 'Labor', 'Materials', 'By phase', '$340.00', '$1,300.00', '$795.00', '$2,835.00', '$400.00', 'This job’s cost has passed its budget', 'Wire and boxes'])
     await v.tab('Permits and inspections', ['Inspections', 'Passed', 'WO-2 Trim'])
     await v.tab('Change orders', ['Add EV charger circuit', '$500.00', 'Approved', 'Bo Builder'])
     await v.tab('Billing', ['Application for payment no. 1', '$900.00', 'Schedule of values', 'Rough-in', 'CO 1: Add EV charger circuit'])
@@ -228,7 +228,7 @@ describe('sample data, clicked through', () => {
     const [job] = await admin("select id, number from jobs where name = 'Lot 14 Sage Meadow' and company_id = (select company_id from profiles where email = 'sampleowner@sample.test')")
     v = await open('sampleowner', `/jobs/${job.id}`)
     await v.check([`J-${job.number} Lot 14 Sage Meadow`, 'Rough Riders Electric', 'Lone Star Trim', 'Bluebonnet Homes'])
-    await v.tab('Costs', ['Cost per sq ft', '$2,167.50', '$1,147.50', 'Elliott Electric Supply'])   // 2,550 sq ft x $0.85 rough and x $0.45 trim
+    await v.tab('Costs', ['Cost per sq ft', 'Forecast final', '$2,167.50', '$1,147.50', 'Elliott Electric Supply'])   // 2,550 sq ft x $0.85 rough and x $0.45 trim
     await v.tab('Permits and inspections', ['Passed', 'City of Celina'])
     await v.tab('Billing', ['Rough-in draw (50%)', 'Paid']); v.done(); cleanup()
 

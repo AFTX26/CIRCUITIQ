@@ -169,21 +169,39 @@ function Overview({ j, data, reload }) {
 function Costs({ j }) {
   const [tick, setTick] = useState(0)
   const { data, loading, error } = useLoad(async () => {
-    const [sum, phases, codes] = await Promise.all([rpc('job_costing', { p_job: j.id }), rpc('job_cost_by_phase', { p_job: j.id }), q(db('cost_codes').select('id, code, name').eq('active', true).order('code'))])
-    return { c: sum[0], phases, codes }
+    const [sum, phases, codes, lines] = await Promise.all([rpc('job_costing', { p_job: j.id }), rpc('job_cost_by_phase', { p_job: j.id }), q(db('cost_codes').select('id, code, name').eq('active', true).order('code')), q(db('job_budget_lines').select('labor_amount, sub_amount, material_amount, other_amount').eq('job_id', j.id))])
+    return { c: sum[0], phases, codes, lines }
   }, [j.id, tick])
   if (loading || error) return <Loading error={error} />
   const { c, phases, codes } = data; const code = Object.fromEntries(codes.map((x) => [x.id, `${x.code} ${x.name}`])); const codeOpts = codes.map((x) => [x.id, `${x.code} ${x.name}`])
-  const cost = Number(c.actual_total) + Number(c.committed_sub)
+  const n = (v) => Number(v) || 0, bud = (k) => data.lines.reduce((t, l) => t + n(l[k]), 0)
+  // by kind of cost: what was budgeted, what is promised to crews but not yet approved, what has been spent,
+  // and a forecast that assumes the rest of the budget gets used (or the overrun stands if it is already past it)
+  // labor is one line: a house budgeted as in-house labor is often done by a crew instead, and the two stand in for each other
+  const kinds = [['Labor', `In-house ${money2(n(c.actual_labor))} from the time clock · crews ${money2(n(c.actual_sub))} approved; accepted work orders are committed`, bud('labor_amount') + bud('sub_amount'), n(c.committed_sub), n(c.actual_labor) + n(c.actual_sub)],
+    ['Materials', 'Bills and receipts coded to this job', bud('material_amount'), 0, n(c.actual_material)], ['Other', 'Permits, fees, equipment and anything else', bud('other_amount'), 0, n(c.actual_other)]]
+    .map(([name, sub, budget, committed, actual]) => { const toGo = Math.max(0, budget - committed - actual), forecast = committed + actual + toGo; return { name, sub, budget, committed, actual, toGo, forecast, variance: budget - forecast } })
+  const tot = (k) => kinds.reduce((t, r) => t + r[k], 0), contract = n(c.contract_amount), forecast = tot('forecast'), profit = contract - forecast, pc = (a, b) => (b ? Math.round(1000 * a / b) / 10 : 0)
+  const neg = (v) => (v < 0 ? `-${money2(Math.abs(v))}` : money2(v))
+  const Fig = ({ icon, tone, k, v, sub, bad }) => <div className="tile stat fin row-tile"><span className={`chip-ic ${tone}`} aria-hidden="true">{icon}</span><div className="grow"><div className="k">{k}</div><div className={`v ${bad ? 'bad' : ''}`}>{v}</div><div className="s">{sub}</div></div></div>
   return (
     <div className="stack">
-      <div className="grid4">
-        <div className={`kpi ${c.over_budget ? 'alert' : ''}`}><div className="k">Cost so far + committed</div><div className="v">{money2(cost)}</div><div className="s">Budget {money2(c.budget_total)}</div></div>
-        <div className="kpi"><div className="k">Cost per sq ft</div><div className="v">{money2(c.cost_per_sqft)}</div><div className="s">Crews {money2(c.sub_cost_per_sqft)} per sq ft</div></div>
-        <div className="kpi"><div className="k">Price per sq ft</div><div className="v">{money2(c.price_per_sqft)}</div><div className="s">Contract {money2(c.contract_amount)}</div></div>
-        <div className={`kpi ${c.margin < 0 ? 'alert' : ''}`}><div className="k">Margin</div><div className="v">{money2(c.margin)}</div><div className="s">Billed {money2(c.billed)} · received {money2(c.received)}</div></div>
+      <div className="tiles six cost-six">
+        <Fig icon={Icon.estimate} tone="green" k="Contract" v={money2(contract)} sub="With approved change orders" />
+        <Fig icon={Icon.file} tone="blue" k="Budget" v={money2(tot('budget'))} sub={tot('budget') ? `${pc(tot('budget'), contract)}% of contract` : 'No budget lines yet'} />
+        <Fig icon={Icon.hardhat} tone={c.over_budget ? 'red' : 'amber'} k="Actual cost" v={money2(tot('actual'))} sub={`${money2(tot('committed'))} more committed to crews`} bad={c.over_budget} />
+        <Fig icon={Icon.receipt} tone="amber" k="Forecast cost" v={money2(forecast)} sub={tot('toGo') ? `${money2(tot('toGo'))} of budget still to spend` : 'Nothing left in the budget'} />
+        <Fig icon={Icon.chart} tone={profit < 0 ? 'red' : 'green'} k="Projected profit" v={neg(profit)} sub="Contract less forecast cost" bad={profit < 0} />
+        <Fig icon={Icon.fees} tone={profit < 0 ? 'red' : 'violet'} k="Projected margin" v={contract ? `${pc(profit, contract)}%` : '—'} sub={`Billed ${money2(c.billed)} · received ${money2(c.received)}`} bad={profit < 0} />
       </div>
       {c.over_budget && <div className="callout warn">This job’s cost has passed its budget.</div>}
+      <div className="card"><div className="card-head"><h2>Budget by kind of cost</h2><span className="small muted">Cost per sq ft {money2(c.cost_per_sqft)} · price per sq ft {money2(c.price_per_sqft)}</span></div>
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Cost</th><th className="num">Budget</th><th className="num">Committed</th><th className="num">Actual</th><th className="num">Estimate to complete</th><th className="num">Forecast final</th><th className="num">Variance</th></tr></thead>
+          <tbody>{kinds.map((r) => <tr key={r.name}><td><b>{r.name}</b><div className="small muted">{r.sub}</div></td><td className="num">{money2(r.budget)}</td><td className="num">{money2(r.committed)}</td><td className="num">{money2(r.actual)}</td><td className="num">{money2(r.toGo)}</td><td className="num">{money2(r.forecast)}</td>
+            <td className="num"><span className={`delta ${r.variance < 0 ? 'bad' : 'good'}`}>{r.variance < 0 ? `Over ${money2(-r.variance)}` : r.budget ? 'On budget' : 'No budget'}</span></td></tr>)}</tbody>
+          <tfoot><tr><td>Total</td><td className="num">{money2(tot('budget'))}</td><td className="num">{money2(tot('committed'))}</td><td className="num">{money2(tot('actual'))}</td><td className="num">{money2(tot('toGo'))}</td><td className="num">{money2(forecast)}</td><td className="num">{tot('variance') < 0 ? `Over ${money2(-tot('variance'))}` : ''}</td></tr></tfoot></table></div>
+        <p className="small faint" style={{ marginBottom: 0 }}>The forecast assumes the rest of each budget gets spent; where a cost has already passed its budget, the overrun is carried into the forecast.</p></div>
+      <h2 style={{ margin: 0 }}>By phase</h2>
       <div className="tbl-wrap"><table className="tbl">
         <thead><tr><th>Phase</th><th className="num">Budget</th><th className="num">In-house labor</th><th className="num">Crews, approved</th><th className="num">Crews, committed</th><th className="num">Material</th><th className="num">Other</th><th className="num">Left</th></tr></thead>
         <tbody>{phases.filter((p) => ['budget', 'actual_labor', 'actual_sub', 'committed_sub', 'actual_material', 'actual_other'].some((k) => Number(p[k]) !== 0)).map((p) => {
