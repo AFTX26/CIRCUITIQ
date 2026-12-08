@@ -40,5 +40,7 @@ PY
 $P -q -c "insert into job_files (company_id, job_id, kind, name, path) select company_id, id, 'plan', 'Electrical plan.pdf', company_id || '/jobs/' || id || '/plan.pdf' from jobs where id = '$JOB' and not exists (select 1 from job_files f where f.job_id = jobs.id and f.kind = 'plan')"
 $P -q -c "insert into job_files (company_id, job_id, kind, name, path) select company_id, id, 'plan', 'Electrical plan Rev B.pdf', company_id || '/jobs/' || id || '/planB.pdf' from jobs where id = '$JOB' and not exists (select 1 from job_files f where f.job_id = jobs.id and f.path like '%/planB.pdf')"
 python3 qa/visual/walk.py sampleowner@sample.test "$JOB" "$OUT" || fail=1
+echo "== room photos on a phone, as a crew lead"; python3 qa/visual/rooms_phone.py lead1@crew.test "$CWO" "$OUT" || fail=1
+python3 qa/visual/rooms_phone.py lead1@crew.test "$CWO" "$OUT" old || fail=1
 echo "== field employee, 390px"; python3 qa/visual/shots.py emp@a.test "$OUT" 390 /field /field/time || fail=1
 [ $fail = 0 ] && echo "ALL SCREENS FIT" || { echo "SOME SCREENS FAILED"; exit 1; }
