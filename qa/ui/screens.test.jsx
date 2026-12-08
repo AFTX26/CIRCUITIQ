@@ -53,7 +53,7 @@ async function open(who, route) {
 const see = async (who, route, has, hasNot) => { const v = await open(who, route); await v.check(has, hasNot); v.done() }
 
 describe('owner', () => {
-  it('dashboard', () => see('owner', '/', ['Billed this month', 'Collected this month', 'Left to bill', 'New leads, 30 days', 'Waiting on you', 'Active jobs', 'From the field', 'Sales pipeline', 'By customer', 'Money snapshot', 'Over budget', 'Bluebonnet Homes']))
+  it('dashboard', () => see('owner', '/', ['Billed this month', 'Collected', 'Receivables', 'Gross profit this month', 'Left to bill', 'Action Center', 'Command Center', 'Active projects', 'From the field', 'Sales pipeline', 'By customer', 'Money snapshot', 'Over budget', 'Bluebonnet Homes']))
   it('sales', async () => {
     const lv = await open('owner', '/leads'); await lv.check(['Open leads', 'Pipeline value', 'Follow-ups due', 'Proposals out', 'By customer', 'Bluebonnet Homes', 'J-1 Lot 14 Sage Meadow', 'Active job'])   // a won lead shows as the job it became
     fireEvent.click([...lv.container.querySelectorAll('.seg button')].find((b) => b.textContent === 'Board')); await lv.check(['Open leads'], ['Lot 14 Sage Meadow'])   // on the board, won leads are tucked away until asked for
@@ -126,7 +126,7 @@ describe('owner', () => {
 
 describe('other office roles see less', () => {
   it('scheduler: work orders and what they pay, but no contract amounts, crew invoices or rates', async () => {
-    await see('sched', '/', ['Waiting on you', 'Active jobs', 'From the field'], ['Left to bill', 'Billed this month', 'Money snapshot', 'Crew pay due', 'Receivables'])
+    await see('sched', '/', ['Action Center', 'Command Center', 'Active projects', 'From the field'], ['Left to bill', 'Billed this month', 'Money snapshot', 'Crew pay due', 'Receivables'])
     await see('sched', `/jobs/${ID.job}`, ['J-1 Lot 14 Sage Meadow', 'WO-1 · Rough Riders', 'House is ready for rough-in'], ['$3,486.94', 'Contract', 'Costs', 'Billing'])
     await see('sched', `/work-orders/${ID.wo}`, ['WO-1 Rough-in', '$1,300.00'], ['Crew invoice', 'Adder', 'Backcharge$'])
     await see('sched', '/work-orders?status=all', ['WO-1', '$1,300.00'])

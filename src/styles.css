@@ -549,3 +549,20 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .ask-who { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; } .ask-turn.assistant .ask-who { color: var(--blue); }
 .ask-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 @media (max-width: 700px) { .ask-hero { padding: 12px; } .ask-box { flex-wrap: wrap; padding: 6px 10px; } .ask-box input { flex-basis: 60%; } .ask-box .btn { flex: 1 1 100%; } .ask-turn.user { max-width: 100%; } }
+/* ---------- the look from the renderings: figures on white cards with a tinted icon, small status badges ---------- */
+.tile .k, .kpi .k { text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.tile.stat { align-items: flex-start; gap: 12px; padding: 16px; } .tile.stat .v { font-size: 27px; margin-top: 2px; } .tile.stat .v.bad { color: var(--bad); } .tile.stat .s { font-size: 12.5px; }
+.chip-ic { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 13%, var(--surface)); color: var(--c); } .chip-ic svg { width: 21px; height: 21px; }
+.chip-ic.blue { --c: var(--blue); } .chip-ic.green { --c: var(--good); } .chip-ic.amber { --c: #B45309; } .chip-ic.violet { --c: #6D4AD1; } .chip-ic.red { --c: var(--bad); }
+.delta { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; font-style: normal; padding: 3px 9px; border-radius: 999px; white-space: nowrap; --c: var(--muted); color: var(--c); background: color-mix(in srgb, var(--c) 13%, var(--surface)); }
+.delta.good { --c: var(--good); } .delta.bad, .delta.late { --c: var(--bad); } .delta.warn { --c: #B45309; } .delta.info { --c: var(--blue); }
+.kpi { box-shadow: var(--shadow-card); } .kpi .v { font-size: 27px; font-variant-numeric: tabular-nums; }
+.card-head h2, .sec-head h2 { font-size: 18px; } .sec-head h2 .muted { font-weight: 500; }
+.waiting.act a { background: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 2px; } .waiting.act li:last-child a { border-bottom: 0; } .waiting.act a:hover { background: var(--sunken); }
+.waiting.act .count { min-width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 14px; } .waiting.act .go { font-style: normal; font-size: 20px; color: var(--muted); line-height: 1; }
+.pctbar { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-size: 13px; } .pctbar .bar { height: 8px; border-radius: 6px; background: var(--soft); overflow: hidden; } .pctbar .bar i { display: block; height: 100%; background: var(--blue); border-radius: 6px; }
+.tbl th { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.narrow-only { display: none; } @media (max-width: 900px) { .wide-only { display: none; } .narrow-only { display: grid; } }
+@media (max-width: 700px) { .tile.stat { padding: 12px; gap: 10px; } .tile.stat .v { font-size: 23px; } .chip-ic { width: 36px; height: 36px; } .tile.stat .delta { display: none; } .waiting.act em.delta { display: none; } }
+.tile.stat { position: relative; } .tile.stat > .delta { position: absolute; top: 12px; right: 12px; } .tile.stat:has(> .delta) .k { padding-right: 74px; } .tile.stat .k { line-height: 1.25; }
+@media (max-width: 700px) { .tile.stat:has(> .delta) .k { padding-right: 0; } }
