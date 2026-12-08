@@ -48,3 +48,19 @@ assert.deepEqual(B.parseCsv(card, null, true).rows.map((r) => r.amount), [-182.3
 assert.deepEqual([B.parseAmount('$1,234.50'), B.parseAmount('(45.00)'), B.parseAmount('45.00-'), B.parseAmount('abc'), B.parseDate('Dec 3, 2026'), B.parseDate('3/4/26'), B.detectCsv(B.csvRows('a,b\n1,2')), B.parseCsv('12/01/2026,COFFEE SHOP,-4.50\n').rows.length], [1234.5, -45, -45, null, '2026-12-03', '2026-03-04', null, 1])
 assert.throws(() => B.parseStatement('stmt.pdf', '%PDF-1.7'), /PDF statement/)
 console.log('ok - bank statements parse: OFX, and CSV in four layouts')
+
+// the schedule: stacking bars in a row, and finding conflicts
+{
+  const { lanes, conflicts, addDays, daysBetween, weekStart, monthGrid } = await import('../src/lib/cal.js')
+  const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.error('FAILED', m, a, b); process.exit(1) } }
+  eq([addDays('2026-03-07', 1), addDays('2026-03-08', 1), addDays('2026-11-01', 1), daysBetween('2026-03-07', '2026-03-09'), weekStart('2026-12-09')], ['2026-03-08', '2026-03-09', '2026-11-02', 2, '2026-12-06'], 'days step across daylight saving')
+  eq([monthGrid('2026-12-15').days.length, monthGrid('2026-12-15').days[0], monthGrid('2026-02-10').days.length], [35, '2026-11-29', 28], 'the month grid is whole weeks')
+  const B = (key, row, start, end, x = {}) => ({ key, row, rowName: row, start, end, kind: 'work_order', counts: true, ...x })
+  const L = lanes([B('a', 'c1', '2026-12-07', '2026-12-09'), B('b', 'c1', '2026-12-09', '2026-12-10'), B('c', 'c1', '2026-12-10', '2026-12-11')])
+  eq([L.count, L.of.get('a'), L.of.get('b'), L.of.get('c')], [2, 0, 1, 0], 'overlapping bars stack; one that starts after another ends reuses its lane')
+  const c = conflicts([B('a', 'c1', '2026-12-07', '2026-12-09'), B('b', 'c1', '2026-12-09', '2026-12-10'), B('c', 'c2', '2026-12-09', '2026-12-10'), B('d', 'c1', '2026-12-09', '2026-12-09', { counts: false }),
+    B('r', 'c3', '2026-12-14', '2026-12-16', { phase: 'rough', job_id: 'j1' }), B('t', 'c4', '2026-12-16', '2026-12-17', { phase: 'trim', job_id: 'j1' }), B('t2', 'c5', '2026-12-17', '2026-12-18', { phase: 'trim', job_id: 'j1' }),
+    B('s1', 'e1', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 4 }), B('s2', 'e1', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 4 }), B('s3', 'e2', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 8 }), B('s4', 'e2', '2026-12-08', '2026-12-08', { kind: 'schedule', hours: 8 })])
+  eq(c.map((x) => [x.type, x.a.key, x.b.key, x.from, x.to]), [['double', 'a', 'b', '2026-12-09', '2026-12-09'], ['double', 's3', 's4', '2026-12-08', '2026-12-08'], ['order', 'r', 't', '2026-12-16', '2026-12-16']], 'a crew on two jobs the same day, a person over a full day, and trim before rough is done; finished work and two half days are fine')
+  console.log('ok - schedule: lanes, conflicts and calendar days')
+}

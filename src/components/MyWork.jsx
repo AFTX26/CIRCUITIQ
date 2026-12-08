@@ -9,15 +9,12 @@ import { todayISO } from '../lib/format'
 import { WO_STATUS } from '../lib/constants'
 import { SiteMap } from './SiteMap'
 import { parsePlace } from './Weather'
+import { CrewTimeline } from './CrewTimeline'
+import { D, addDays, iso, monthGrid, weekStart, fmt as calFmt } from '../lib/cal'
 
 const KIND = { work_order: ['Work order', '#1F6FEB'], work_inspection: ['Pre- or post-work inspection', '#7C3AED'], inspection: ['City inspection', '#B45309'], schedule: ['Scheduled work', '#16803C'], visit: ['Site visit', '#0E7490'], follow_up: ['Lead follow-up', '#64748B'] }
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']]
-const D = (iso) => new Date(`${iso}T12:00:00`)
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-export const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d) }
-export const weekStart = (s) => addDays(s, -D(s).getDay())
-export const monthGrid = (s) => { const d = D(s); const first = iso(new Date(d.getFullYear(), d.getMonth(), 1, 12)), last = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)); const a = weekStart(first), b = addDays(weekStart(last), 6); const out = []; for (let x = a; x <= b; x = addDays(x, 1)) out.push(x); return { first, last, days: out } }
-const fmt = (s, o) => D(s).toLocaleDateString('en-US', o)
+const fmt = calFmt
 const timeOf = (at) => (at ? new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
 const statusOf = (x) => (x.kind === 'work_order' ? WO_STATUS[x.status]?.[0] || x.status : x.kind === 'inspection' ? { pending: 'Waiting for a result', passed: 'Passed', failed: 'Failed' }[x.status] : x.status === 'done' ? 'Done' : x.kind === 'follow_up' ? '' : 'Scheduled')
 
@@ -80,12 +77,13 @@ export function MyWork() {
               {items.length > 0 && <button className="cal-dots" onClick={() => open(d)} aria-hidden="true" tabIndex={-1}>{items.slice(0, 4).map((x) => <i key={x.kind + x.id} style={{ background: KIND[x.kind][1] }} />)}</button>}
             </div>) })}
         </div>}
-        {view === 'week' && <div className="cal-week">{Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d) => { const items = on(d); return (
+        {office && view !== 'month' && <CrewTimeline from={view === 'week' ? ws : day} days={view === 'week' ? 7 : 1} canEdit={['owner', 'pm', 'scheduler'].includes(role)} />}
+        {!office && view === 'week' && <div className="cal-week">{Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d) => { const items = on(d); return (
           <div key={d} className={`cal-col ${d === today ? 'today' : ''} ${items.length ? '' : 'empty'}`}>
             <button className="cal-colhead" onClick={() => open(d)}>{fmt(d, { weekday: 'short' })} <b>{D(d).getDate()}</b></button>
             {items.map((x) => <Item key={x.kind + x.id} x={x} role={role} />)}{!items.length && <span className="small faint">Nothing</span>}
           </div>) })}</div>}
-        {view === 'day' && <div className="stack gap-s">{on(day).map((x) => <Item key={x.kind + x.id} x={x} role={role} full />)}{!on(day).length && <p className="muted" style={{ margin: 0 }}>{loading && !data ? 'Loading…' : 'Nothing on this day.'}</p>}</div>}
+        {(!office || view === 'day') && view === 'day' && <div className="stack gap-s">{office && on(day).length > 0 && <h3 style={{ margin: 0 }}>Everything on this day</h3>}{on(day).map((x) => <Item key={x.kind + x.id} x={x} role={role} full />)}{!on(day).length && <p className="muted" style={{ margin: 0 }}>{loading && !data ? 'Loading…' : 'Nothing on this day.'}</p>}</div>}
         {undated.length > 0 && <div className="stack gap-s"><h3 style={{ margin: 0 }}>Open, with no date yet</h3>{undated.slice(0, 12).map((x) => <Item key={x.kind + x.id} x={x} role={role} full />)}</div>}
       </>}
     </section>

@@ -610,19 +610,30 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await waitFor(() => expect([...v.container.querySelectorAll('input')].some((i) => i.value === 'Receptacles')).toBe(true)); expect([...v.container.querySelectorAll('input')].some((i) => i.value === '3')).toBe(true); v.done(); cleanup()
     await admin('delete from takeoff_sheets where lead_id = $1', [lead]); await admin('delete from estimates where id = $1', [est]); await admin('delete from leads where id = $1', [lead])
   })
-  it('every home page has the work map and a calendar by day, week and month', async () => {
-    await admin("insert into schedule_items (company_id, employee_id, job_id, work_date, task) select p.company_id, p.id, $1, (now() at time zone 'America/Chicago')::date, 'Calendar test task' from profiles p where p.role = 'employee' and p.full_name like 'Manny%'", [ID.job])
+  it('every home page has the work map and a calendar; the office sees crews as rows, with conflicts, manpower and moving a work order', async () => {
+    const one = async (sql, a) => (await admin(sql, a))[0]
+    await admin("insert into schedule_items (company_id, employee_id, job_id, work_date, task) select p.company_id, p.id, $1, (now() at time zone 'America/Chicago')::date, x.t from profiles p, (values ('Calendar test task'), ('Second test task')) x(t) where p.role = 'employee' and p.full_name like 'Manny%'", [ID.job])
+    const was = await one('select status, scheduled_start::text as s, scheduled_end::text as e from work_orders where id = $1', [ID.wo])
+    await admin("update work_orders set status = 'scheduled', scheduled_start = (now() at time zone 'America/Chicago')::date, scheduled_end = (now() at time zone 'America/Chicago')::date + 1 where id = $1", [ID.wo])
+    await admin("update crews set specialty = 'Residential', headcount = 4 where id = $1", [ID.crew1])
     let v = await open('owner', '/'); await shows(v, 'Work map and schedule'); await shows(v, 'Calendar test task')
-    await v.check(['Everyone', 'Mine', 'Day', 'Week', 'Month', 'Today', 'Scheduled work', 'Work order'])
+    await v.check(['Everyone', 'Mine', 'Day', 'Week', 'Month', 'Today', 'Assigned crew', 'All field crews', 'Manpower', 'people booked of', 'Residential · 4 people', 'Drag one to another day', 'scheduling conflict', 'is double-booked', 'Second test task'])
     const cal = v.container.querySelector('.mywork')
+    expect(cal.querySelectorAll('.sb-head .sb-day').length).toBe(7); expect(cal.querySelectorAll('.sb-bar.bad').length).toBe(2)   // the two 8-hour days on one person
+    const bar = [...cal.querySelectorAll('.sb-bar')].find((b) => b.getAttribute('title').includes('2d') || b.textContent.includes('2d')); expect(bar, 'the two-day work order is a bar').toBeTruthy(); expect(bar.getAttribute('draggable')).toBe('true')
+    fireEvent.click(bar); await waitFor(() => expect(cal.querySelector('.sb-detail')).toBeTruthy()); const det = cal.querySelector('.sb-detail')
+    expect(det.textContent).toMatch(/Work order #\d+/); expect(det.textContent).toContain('Assigned crew'); expect(det.textContent).toContain('2 days'); expect(det.textContent).toContain('Open the work order')
+    click(det, 'A day later'); await waitFor(async () => expect((await one("select (scheduled_start - (now() at time zone 'America/Chicago')::date) as d, scheduled_end - scheduled_start as n from work_orders where id = $1", [ID.wo]))).toEqual({ d: 1, n: 1 }))
     click(cal, 'Month'); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeTruthy()); expect(cal.querySelectorAll('.cal-cell').length % 7).toBe(0); expect(cal.querySelector('.cal-cell.today').textContent).toContain('Calendar test task')
-    fireEvent.click(cal.querySelector('.cal-cell.today .cal-num')); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeNull()); await shows(v, 'Lot 14 Sage Meadow'); expect(cal.textContent).toContain('Manny')   // the day view names who and where
-    click(cal, 'Mine'); await waitFor(() => expect(cal.textContent).not.toContain('Calendar test task'))
+    click(cal, 'Mine'); await waitFor(() => expect(cal.querySelector('.cal-cell.today').textContent).not.toContain('Calendar test task')); click(cal, 'Everyone')
+    fireEvent.click(cal.querySelector('.cal-cell.today .cal-num')); await waitFor(() => expect(cal.querySelector('.cal-month')).toBeNull()); await shows(v, 'Everything on this day'); await waitFor(() => expect(cal.querySelectorAll('.sb-head .sb-day').length).toBe(1)); expect(cal.textContent).toContain('Manny')
     click(cal, 'Week'); v.done(); cleanup()
-    v = await open('emp', '/field'); await shows(v, 'My work: map and schedule'); await shows(v, 'Calendar test task'); await v.check(['Day', 'Week', 'Month'], ['Everyone', '$']); v.done(); cleanup()
-    v = await open('lead1', '/crew'); await shows(v, 'My work: map and schedule'); await v.check(['Day', 'Week', 'Month'], ['Calendar test task', 'Everyone']); v.done(); cleanup()
+    await see('sched', '/', ['Assigned crew', 'Drag one to another day']); await see('acct', '/', ['Assigned crew'], ['Drag one to another day'])
+    v = await open('emp', '/field'); await shows(v, 'My work: map and schedule'); await shows(v, 'Calendar test task'); await v.check(['Day', 'Week', 'Month'], ['Everyone', '$', 'Assigned crew']); v.done(); cleanup()
+    v = await open('lead1', '/crew'); await shows(v, 'My work: map and schedule'); await v.check(['Day', 'Week', 'Month'], ['Calendar test task', 'Everyone', 'Assigned crew']); v.done(); cleanup()
     await see('est', '/', ['Work map and schedule'], ['Calendar test task'])
-    await admin("delete from schedule_items where task = 'Calendar test task'")
+    await admin("delete from schedule_items where task in ('Calendar test task', 'Second test task')"); await admin('update work_orders set status = $2, scheduled_start = $3, scheduled_end = $4 where id = $1', [ID.wo, was.status, was.s, was.e])
+    await admin("update crews set specialty = '', headcount = 1")
   })
   it('an individual is added as a crew of one and invited in one step', async () => {
     const v = await open('owner', '/crews'); await shows(v, 'Crews and individuals')

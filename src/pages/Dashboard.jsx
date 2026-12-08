@@ -137,7 +137,7 @@ export function Dashboard() {
       {snap && (
         <section className="card"><div className="card-head"><h2>Money snapshot</h2><Link to="/billing">Billing</Link></div>
           <div className="snap">
-            <div><h3>Leads and proposals</h3><dl><dt>Proposals sent ({d.proposals_out.n})</dt><dd>{money(d.proposals_out.value)}</dd><dt>Estimates not sent ({d.draft_estimates.n})</dt><dd>{money(d.draft_estimates.value)}</dd></dl></div>
+            {d.proposals_out && d.draft_estimates && <div><h3>Leads and proposals</h3><dl><dt>Proposals sent ({d.proposals_out.n})</dt><dd>{money(d.proposals_out.value)}</dd><dt>Estimates not sent ({d.draft_estimates.n})</dt><dd>{money(d.draft_estimates.value)}</dd></dl></div>}
             {[['Contracted, not started', snap.not_started], ['In construction', snap.building], ['All contracted work', snap.all]].map(([t, x]) => (
               <div key={t}><h3>{t} <span className="chip">{x.n}</span></h3><dl><dt>Contract value</dt><dd><b>{money(x.contract)}</b></dd><dt>Billed</dt><dd>{money(x.billed)}</dd><dt>Left to bill</dt><dd>{money(x.contract - x.billed)}</dd></dl>
                 <div className="bar"><i style={{ width: `${x.contract > 0 ? Math.min(100, 100 * x.billed / x.contract) : 0}%` }} /></div></div>))}

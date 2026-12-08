@@ -470,3 +470,23 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
   .cal-cell { min-height: 54px; text-align: center; padding: 3px 1px; } .cal-items { display: none; } .cal-dow { padding: 5px 2px; text-align: center; font-size: 11px; }
   .cal-dots { display: flex; justify-content: center; gap: 3px; border: 0; background: transparent; width: 100%; padding: 2px 0; cursor: pointer; } .cal-dots i { width: 6px; height: 6px; border-radius: 50%; }
 }
+/* the crew schedule: crews down the side, days across */
+.sb { --lab: 168px; --col: 104px; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; background: var(--surface); }
+.sb-row { display: grid; grid-template-columns: var(--lab) repeat(var(--n), minmax(var(--col), 1fr)); grid-auto-rows: minmax(52px, auto); border-top: 1px solid var(--line); min-width: max-content; position: relative; padding-bottom: 0; }
+.sb-row.sb-head { border-top: 0; grid-auto-rows: auto; background: var(--sunken); position: sticky; top: 0; z-index: 3; }
+.sb-lab { grid-column: 1; position: sticky; left: 0; z-index: 2; background: var(--surface); border-right: 1px solid var(--line); padding: 10px 10px 10px 26px; display: grid; align-content: start; gap: 1px; font-size: 13px; min-width: 0; }
+.sb-head .sb-lab { background: var(--sunken); font-weight: 700; padding-left: 12px; align-content: center; } .sb-lab a { color: inherit; } .sb-lab span { color: var(--muted); }
+.sb-lab > i { position: absolute; left: 10px; top: 14px; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.sb-day { text-align: center; padding: 6px 4px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); display: grid; } .sb-day b { font-size: 16px; color: var(--ink); } .sb-day.today b { color: var(--blue); } .sb-day.off, .sb-cell.off { background: color-mix(in srgb, var(--sunken) 60%, transparent); }
+.sb-cell { border-left: 1px solid var(--line); min-height: 52px; } .sb-cell.today { background: color-mix(in srgb, var(--blue) 5%, transparent); } .sb-cell.over { background: var(--blue-50); outline: 2px dashed var(--blue); outline-offset: -3px; }
+.sb-bar { z-index: 1; margin: 6px 5px; text-align: left; border: 0; border-left: 5px solid var(--c); border-radius: 7px; padding: 5px 8px; cursor: pointer; min-width: 0; overflow: hidden; display: grid; align-content: center; gap: 1px;
+  background: color-mix(in srgb, var(--c) 16%, var(--surface)); color: color-mix(in srgb, var(--c) 70%, var(--ink)); font: inherit; font-size: 12.5px; }
+.sb-bar b, .sb-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sb-bar span { opacity: .85; font-size: 12px; }
+.sb-bar[draggable=true] { cursor: grab; } .sb-bar:hover { background: color-mix(in srgb, var(--c) 24%, var(--surface)); }
+.sb-bar.on { outline: 2.5px solid var(--c); outline-offset: 1px; } .sb-bar.bad { box-shadow: 0 0 0 2px var(--bad); } .sb-bar.soft { border-left-style: dashed; background: color-mix(in srgb, var(--c) 7%, var(--surface)); outline: 1px dashed color-mix(in srgb, var(--c) 50%, transparent); }
+.sb-bar.done { opacity: .55; } .sb-bar.cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 0; } .sb-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: 0; }
+.sb-man { grid-auto-rows: auto; background: var(--sunken); } .sb-man .sb-lab { background: var(--sunken); padding-left: 12px; } .sb-man .sb-cell { padding: 6px 8px; min-height: 0; font-size: 13px; }
+.sb-meter { height: 5px; border-radius: 3px; background: var(--line); margin: 3px 0 2px; overflow: hidden; } .sb-meter i { display: block; height: 100%; background: var(--good); } .sb-meter i.high { background: var(--warn); } .sb-meter i.full { background: var(--bad); }
+.sb-bad { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; } .sb-bad .link-btn { text-align: left; }
+.sb-detail { border-left: 5px solid var(--c, var(--line-strong)); display: grid; gap: 8px; } .sb-kicker { text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+@media (max-width: 760px) { .sb { --lab: 122px; --col: 96px; } .sb-lab { padding-left: 22px; font-size: 12.5px; } .sb-lab > i { left: 7px; } }
