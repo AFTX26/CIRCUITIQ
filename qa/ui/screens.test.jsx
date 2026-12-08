@@ -499,11 +499,11 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await admin("delete from work_inspections where kind = 'post' and fee = 150 and signed_name = 'Lee Lead'")
   })
   it('financials: a bill split between a job and overhead, paid, and showing on the job; vendors and the chart of accounts', async () => {
-    let v = await open('owner', '/financials'); await shows(v, 'No bills yet'); await v.check(['Financials', 'accrual method', 'Open bills', 'Past due', 'Add a bill', 'Add a receipt'])
+    let v = await open('owner', '/financials?tab=bills'); await shows(v, 'No bills yet'); await v.check(['Financial Command Center', 'accrual method', 'Open bills', 'Past due', 'Add a bill', 'Add a receipt'])
     await v.tab('Chart of accounts', ['1000', 'Operating checking', 'Accounts payable', 'Materials', 'Job cost', 'Overhead expense', 'the system posts here'])
     await v.tab('Vendors', ['Add the supply houses']); v.done(); cleanup()
     await admin("insert into vendors (company_id, name, terms_days, default_account_id) select a.company_id, 'Elliott Electric Supply', 15, a.id from fin_accounts a join profiles p on p.company_id = a.company_id where p.email = 'owner@a.test' and a.sys = 'materials'")
-    v = await open('owner', '/financials'); await shows(v, 'No bills yet'); click(v.container, 'Add a bill'); let d = await dialog()
+    v = await open('owner', '/financials?tab=bills'); await shows(v, 'No bills yet'); click(v.container, 'Add a bill'); let d = await dialog()
     const sel = (label) => d.querySelector(`select[aria-label="${label}"]`); const opt = (el, text) => [...el.options].find((o) => o.textContent.includes(text)).value
     const vend = d.querySelector('select'); fireEvent.change(vend, { target: { value: opt(vend, 'Elliott') } })
     await waitFor(() => expect(sel('Line 1 account').selectedOptions[0].textContent).toContain('Materials'))   // the vendor's usual account fills in
@@ -515,7 +515,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.click(v.container.querySelector('tr.click')); d = await dialog(); click(d, 'Mark paid'); fireEvent.change(d.querySelector('input[aria-label="Check or reference"]'), { target: { value: 'Check 1042' } }); click(d, 'Record the payment')
     await shows(v, 'Nothing matches'); fireEvent.change(v.container.querySelector('select[aria-label="Status"]'), { target: { value: 'paid' } }); await shows(v, 'Paid '); v.done(); cleanup()
     await see('owner', `/jobs/${ID.job}?tab=costs`, ['Elliott Electric Supply', '$812.40'])
-    await see('pm', '/financials', ['Open bills'], ['Add a bill'])
+    await see('pm', '/financials?tab=bills', ['Open bills'], ['Add a bill'])
     await see('sched', '/financials', ['Not available'])
     await admin('delete from bills'); await admin("delete from vendors where name = 'Elliott Electric Supply'")
   })
@@ -574,7 +574,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await admin("insert into vendors (company_id, name) values ($1, 'Elliott Electric Supply')", [co])
     await admin("insert into bills (company_id, vendor_id, number, bill_date, due_date, total) select $1, v.id, 'PP9', '2026-11-20', '2026-12-20', 1000 from vendors v where v.company_id = $1 and v.name = 'Elliott Electric Supply'", [co])
     await admin("insert into bill_lines (company_id, bill_id, account_id, amount) select b.company_id, b.id, (select id from fin_accounts where company_id = b.company_id and sys = 'materials'), b.total from bills b where b.number = 'PP9'")
-    let v = await open('owner', '/financials'); await shows(v, 'PP9'); fireEvent.click([...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('PP9')))
+    let v = await open('owner', '/financials?tab=bills'); await shows(v, 'PP9'); fireEvent.click([...v.container.querySelectorAll('tr.click')].find((r) => r.textContent.includes('PP9')))
     let d = await dialog(); click(d, 'Mark paid, or pay part'); const amt = await waitFor(() => { const i = d.querySelector('input[aria-label="Amount paid"]'); if (!i) throw new Error('no amount'); return i })
     expect(amt.value).toBe('1000'); expect(d.textContent).toContain('Record the payment'); fireEvent.change(amt, { target: { value: '400' } }); await waitFor(() => expect(d.textContent).toContain('Record the part payment')); click(d, 'Record the part payment')
     await shows(v, 'Part paid · $600.00 left'); await v.check(['$600.00'])
@@ -733,6 +733,12 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     const sc = await open('sched', '/ask'); await sc.check(['Which crews have room next week?'], ['Who owes us money', 'Which leads need a follow-up?', 'questions used'])
     click(sc.container, 'Which crews have room next week?'); await shows(sc, 'Stand-in answer for scheduler'); await shows(sc, 'books not included'); sc.done()
     const [n] = await admin("select count(*)::int as n, count(distinct user_id)::int as people from ai_usage"); expect(n).toEqual({ n: 3, people: 2 })
+  })
+  it('Financial Command Center: the year in six figures, by month, by cost, by job, and who owes what', async () => {
+    const v = await open('owner', '/financials'); await v.check(['Financial Command Center', 'Revenue', 'Job costs', 'Gross profit', 'Net profit', 'Cash', 'Receivables', 'Revenue vs. expenses', 'Cost breakdown', 'Job profitability', 'Aging receivables', 'Not due yet', 'Over 90 days', 'This year'])
+    expect(v.container.querySelectorAll('.tiles.six .tile').length).toBe(6); expect(v.container.querySelectorAll('.finchart rect.rev').length).toBe(new Date().getMonth() + 1)
+    fireEvent.change(v.container.querySelector('select[aria-label="Period"]'), { target: { value: 'last' } }); await shows(v, 'January 1 to December 31'); await waitFor(() => expect(v.container.querySelectorAll('.finchart rect.rev').length).toBe(12)); v.done()
+    await see('pm', '/financials', ['Job profitability', 'Aging receivables']); await see('sched', '/financials', ['Not available'])
   })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })

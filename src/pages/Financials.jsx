@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../lib/db'
+import { FinOverview } from './FinOverview'
 import { Crud, Filters, Loading, PageHead, Tabs, cell, matches } from '../components/forms'
 import { Empty, Field, Icon, Modal, Pill, askConfirm, askText, useToast } from '../components/ui'
 import { useSession } from '../lib/session'
@@ -17,7 +18,7 @@ const sum = (l, k = 'total') => l.reduce((n, x) => n + Number(x[k] || 0), 0)
 const blank = () => ({ account_id: '', job_id: '', phase: 'other', description: '', amount: '' })
 
 export function Financials() {
-  const s = useSession(); const [sp, setSp] = useSearchParams(); const tab = sp.get('tab') || 'bills'
+  const s = useSession(); const [sp, setSp] = useSearchParams(); const tab = sp.get('tab') || 'overview'
   const [tick, setTick] = useState(0); const { data, loading, error } = useLoad(() => rpc('fin_bills'), [tick])
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
@@ -25,8 +26,9 @@ export function Financials() {
   const cost = data.accounts.filter((a) => a.active && ['cogs', 'expense', 'asset'].includes(a.type) && !['ar', 'clearing', 'suspense'].includes(a.sys)), pay = data.accounts.filter((a) => a.active && ['bank', 'credit_card'].includes(a.type))
   return (
     <div className="stack">
-      <PageHead title="Financials" sub="The company’s books, on the accrual method: a bill counts as a cost on the date on it, whenever it is paid." />
-      <Tabs tabs={[['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'bills' ? {} : { tab: t })} />
+      <PageHead title="Financial Command Center" sub="The company’s books, on the accrual method: a bill counts as a cost on the date on it, whenever it is paid." />
+      <Tabs tabs={[['overview', 'Overview'], ['bills', 'Bills and receipts'], ['bank', 'Bank and cards'], ['reports', 'Profit and loss'], ['balance', 'Balance sheet'], ['vendors', 'Vendors'], ['accounts', 'Chart of accounts']]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t })} />
+      {tab === 'overview' && <FinOverview />}
       {tab === 'reports' && <Reports />}
       {tab === 'balance' && <BalanceSheet />}
       {tab === 'bills' && <Bills data={data} can={can} cost={cost} pay={pay} reload={reload} company={s.company.id} />}
