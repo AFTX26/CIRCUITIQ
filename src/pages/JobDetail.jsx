@@ -10,7 +10,7 @@ import { useSession } from '../lib/session'
 import { DoneForm, Walkthrough } from './Walkthrough'
 import { Contracts, JobEstimate, JobSchedule } from './JobWork'
 import { CO_STATUS, CREW_PHASES, WO_PHASES, INV_STATUS, JOB_STATUS, PHASES, WO_STATUS } from '../lib/constants'
-import { fmtDate, fmtDateTime, fmtSize, money2 } from '../lib/format'
+import { fmtDate, fmtDateTime, fmtSize, money, money2 } from '../lib/format'
 import { jobFields, sqftFields } from './Jobs'
 
 export function JobDetail() {
@@ -40,9 +40,15 @@ export function JobDetail() {
       <div><BackLink to="/jobs">Jobs</BackLink>
         <div className="page-head" style={{ marginBottom: 0 }}>
           <div><h1>J-{j.number} {j.name}</h1><p>{j.customer_name}{j.address && ` · ${[j.address, j.city].filter(Boolean).join(', ')}`}{j.lot && ` · Lot ${j.lot}`} · <Status map={JOB_STATUS} value={j.status} /></p></div>
+          <div className="row job-acts">
+            {s.is('owner', 'pm', 'scheduler') && <button className="btn" onClick={() => setTab('schedule')}>{Icon.plus}Create work order</button>}
+            {s.is('owner', 'pm', 'accounting') && <Link className="btn" to="/financials?tab=bills">{Icon.receipt}Log cost</Link>}
+            {s.is('owner', 'pm', 'accounting') && <button className="btn primary" onClick={() => setTab('billing')}>{Icon.fees}Bill customer</button>}
+          </div>
         </div>
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      {tab === 'overview' && <JobSummary j={j} data={data} tick={tick} go={setTab} showNext />}
       {tab === 'overview' && <Overview j={j} data={data} reload={bump} />}
       {tab === 'estimate' && <JobEstimate j={j} />}
       {tab === 'contracts' && <Contracts job={j} />}
@@ -55,6 +61,44 @@ export function JobDetail() {
       {tab === 'billing' && <JobBilling j={j} />}
       {tab === 'files' && <Files j={j} />}
       {tab === 'history' && <Notes j={j} />}
+    </div>
+  )
+}
+
+// The top of every job: the money in four figures, where the job is in its life, and what to do next.
+const LIFE = [['pre_construction', 'Pre-construction'], ['rough_in', 'Rough-in'], ['trim', 'Trim'], ['final', 'Final'], ['closed', 'Closeout']]
+function JobSummary({ j, data, tick, go, showNext }) {
+  const s = useSession(); const seesMoney = s.is('owner', 'pm', 'accounting')
+  const { data: cost } = useLoad(() => (seesMoney ? rpc('job_costing', { p_job: j.id }).then((r) => (Array.isArray(r) ? r[0] : r)).catch(() => null) : Promise.resolve(null)), [j.id, tick])
+  const at = LIFE.findIndex(([k]) => k === j.status), canceled = j.status === 'canceled'
+  const n = (v) => Number(v) || 0, contract = n(cost?.contract_amount), billed = n(cost?.billed), spent = n(cost?.actual_total), margin = contract - spent
+  const pct = (a, b) => (b ? Math.round(1000 * a / b) / 10 : 0)
+  const crewName = Object.fromEntries((data.crews || []).map((c) => [c.id, c.name]))
+  const next = [
+    ...data.phases.filter((p) => p.ready && CREW_PHASES[p.phase] && !data.wos.some((w) => w.phase === p.phase && w.status !== 'void')).map((p) => ({ tone: 'warn', label: `Create the ${CREW_PHASES[p.phase].toLowerCase()} work order`, sub: 'The house is ready and no crew is assigned', tag: 'Schedule', on: () => go('overview') })),
+    ...data.wos.filter((w) => w.status === 'date_proposed').map((w) => ({ tone: 'warn', label: `Confirm the date for WO-${w.number}`, sub: `${crewName[w.crew_id] || 'The crew'} offered a different date`, tag: 'Schedule', to: `/work-orders/${w.id}` })),
+    ...data.wos.filter((w) => w.status === 'accepted' && !w.scheduled_start).map((w) => ({ tone: 'warn', label: `Put WO-${w.number} on the calendar`, sub: `${crewName[w.crew_id] || 'The crew'} accepted it`, tag: 'Schedule', to: `/work-orders/${w.id}` })),
+    ...data.wos.filter((w) => w.status === 'complete').map((w) => ({ tone: 'bad', label: `Review and approve WO-${w.number}`, sub: `${crewName[w.crew_id] || 'The crew'} marked it complete`, tag: 'Approval', to: `/work-orders/${w.id}` })),
+    ...(cost && contract > 0 && billed < contract && ['trim', 'final', 'closed'].includes(j.status) ? [{ tone: 'info', label: 'Bill the customer', sub: `${money2(contract - billed)} of the contract is not billed yet`, tag: 'Billing', on: () => go('billing') }] : []),
+    ...(cost?.over_budget ? [{ tone: 'bad', label: 'Costs are over the budget', sub: `${money2(spent)} spent against a budget of ${money2(n(cost.budget_total))}`, tag: 'Costs', on: () => go('costs') }] : []),
+  ]
+  return (
+    <div className="stack job-sum">
+      {cost && <div className="tiles">
+        <div className="tile stat fin"><span className="chip-ic blue" aria-hidden="true">{Icon.estimate}</span><div className="grow"><div className="k">Contract amount</div><div className="v">{money2(contract)}</div><div className="s">{n(cost.sqft) ? `${n(cost.sqft).toLocaleString()} sq ft under roof` : 'From the signed estimate'}</div></div></div>
+        <div className="tile stat fin"><span className="chip-ic green" aria-hidden="true">{Icon.receipt}</span><div className="grow"><div className="k">Billed to date</div><div className="v">{money2(billed)}</div><div className="s">{pct(billed, contract)}% of contract</div><div className="pctbar solo"><div className="bar"><i style={{ width: `${Math.min(100, pct(billed, contract))}%` }} /></div></div></div></div>
+        <div className="tile stat fin"><span className={`chip-ic ${cost.over_budget ? 'red' : 'amber'}`} aria-hidden="true">{Icon.hardhat}</span><div className="grow"><div className="k">Cost to date</div><div className="v">{money2(spent)}</div><div className="s">{pct(spent, contract)}% of contract{n(cost.budget_total) ? ` · budget ${money(n(cost.budget_total))}` : ''}</div></div></div>
+        <div className="tile stat fin"><span className={`chip-ic ${margin < 0 ? 'red' : 'violet'}`} aria-hidden="true">{Icon.chart}</span><div className="grow"><div className="k">Margin so far</div><div className={`v ${margin < 0 ? 'bad' : 'good'}`}>{contract ? `${pct(margin, contract)}%` : '—'}</div><div className="s">{margin < 0 ? `-${money2(Math.abs(margin))}` : money2(margin)} of the contract after costs to date</div></div></div>
+      </div>}
+      <div className="card life" role="list" aria-label="Project lifecycle">
+        <strong className="life-h">Project lifecycle</strong>
+        {LIFE.map(([k, label], i) => { const state = canceled ? 'todo' : i < at ? 'done' : i === at ? (k === 'closed' ? 'done' : 'now') : 'todo'; return (
+          <div key={k} role="listitem" className={`life-step ${state}`}><i aria-hidden="true">{state === 'done' ? '✓' : ''}</i><b>{label}</b><span>{state === 'done' ? 'Completed' : state === 'now' ? 'In progress' : 'Not started'}</span></div>) })}
+        {canceled && <span className="delta bad">Canceled</span>}
+      </div>
+      {showNext && next.length > 0 && <section className="card"><div className="card-head"><h2>Next actions</h2><span className="delta warn">{next.length}</span></div>
+        <ul className="waiting act">{next.map((x) => { const body = <><i className={`dot ${x.tone}`} /><span><b>{x.label}</b><span className="small muted" style={{ display: 'block' }}>{x.sub}</span></span><em className={`delta ${x.tone}`}>{x.tag}</em><i className="go" aria-hidden="true">›</i></>
+          return <li key={x.label}>{x.to ? <Link to={x.to}>{body}</Link> : <a href="#next" onClick={(e) => { e.preventDefault(); x.on() }}>{body}</a>}</li> })}</ul></section>}
     </div>
   )
 }

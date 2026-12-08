@@ -748,6 +748,13 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     click(v.container, 'Day'); await waitFor(() => expect(v.container.querySelectorAll('.sb-head .sb-day').length).toBe(1)); expect(v.container.querySelector('.sb-load')).toBeNull(); v.done()
     await see('sched', '/schedule', ['Master Schedule', 'Unassigned work']); await see('est', '/schedule', ['Not available'])
   })
+  it('the top of a job: action buttons, four money figures, the lifecycle and next actions', async () => {
+    const v = await open('owner', `/jobs/${ID.job}`); await v.check(['Create work order', 'Log cost', 'Bill customer', 'Contract amount', 'Billed to date', 'Cost to date', 'Margin so far', 'Project lifecycle', 'Pre-construction', 'Closeout'])
+    expect(v.container.querySelectorAll('.life-step').length).toBe(5); expect(v.container.querySelectorAll('.life-step.now, .life-step.done').length).toBeGreaterThan(0)
+    click(v.container, 'Bill customer'); await waitFor(() => expect(v.container.querySelector('.tabs button.on').textContent).toBe('Billing')); v.done()
+    await see('sched', `/jobs/${ID.job}`, ['Project lifecycle', 'Create work order'], ['Contract amount', 'Margin so far', 'Bill customer', 'Log cost'])
+    await see('est', `/jobs/${ID.job}`, ['Project lifecycle'], ['Margin so far', 'Create work order', 'Bill customer'])
+  })
   it('search only offers what the role can open', async () => {
     const e = await open('est', '/estimates'); await e.check(); const box = e.container.querySelector('.gsearch input'); fireEvent.change(box, { target: { value: 'a' } })
     expect(e.container.querySelector('.gsearch-pop')).toBeNull()   // one letter is too little to look up
