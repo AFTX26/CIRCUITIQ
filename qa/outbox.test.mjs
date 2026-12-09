@@ -35,6 +35,14 @@ ok('a signing email to a customer says Review and sign, keeps its line breaks, a
   assert.ok(h.includes('Open your project page') && h.includes('href="https://app.example.com/portal/tok9"') && !h.includes('unless you sign') && !h.includes('Notifications')) }
 ok('a builder page email says Open your project page')
 
+{ const m = row({ subject: 'Rough-in date', body: 'We start Monday.', link: '', staff: false, reply_to: 'office@acme.test' }); const h = emailHtml(m)
+  assert.ok(h.includes('Reply to this email to reach') && !h.includes('Notifications') && !h.includes('<a href'))
+  let sent; await deliver(m, { RESEND_API_KEY: 'k', MAIL_FROM: 'A <a@b.test>' }, async (u, init) => { sent = JSON.parse(init.body); return { ok: true, status: 200, text: async () => '' } })
+  assert.equal(sent.reply_to, 'office@acme.test')
+  let plain; await deliver(row({}), { RESEND_API_KEY: 'k', MAIL_FROM: 'A <a@b.test>' }, async (u, init) => { plain = JSON.parse(init.body); return { ok: true, status: 200, text: async () => '' } })
+  assert.ok(!('reply_to' in plain) && emailHtml(row({})).includes('Notifications')) }
+ok('a message to a customer has no button, says how to reply, and replies go to the company; a staff notification is unchanged')
+
 assert.deepEqual((await deliver(row(), {}, fake(200))).result, 'skipped'); assert.deepEqual((await deliver(row(), { RESEND_API_KEY: 'x' }, fake(200))).result, 'skipped')
 assert.equal((await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), {}, fake(200))).result, 'skipped')
 f = fake(200); await deliver(row(), {}, f); assert.equal(f.calls.length, 0)

@@ -17,6 +17,7 @@ const NAV = [
   ['sect', 'Sales'],
   ['/leads', 'Leads', Icon.leads, ['owner', 'estimator', 'pm']],
   ['/customers', 'Customers', Icon.builder, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],
+  ['/messages', 'Messages', Icon.send, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],
   ['/estimates', 'Estimates', Icon.estimate, ['owner', 'estimator', 'pm', 'accounting']],
   ['/signatures', 'Out for signature', Icon.edit, ['owner', 'estimator', 'pm', 'accounting']],
   ['sect', 'Operations'],

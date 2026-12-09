@@ -1273,3 +1273,25 @@ describe('who’s where', () => {
     } finally { await admin('update companies set share_locations = false where id = $1', [o.company_id]); await admin('delete from time_entries where employee_id = $1', [U.emp.id]); await admin('delete from change_log') }
   })
 })
+
+describe('messages', () => {
+  it('an email is written to a customer and shows in their thread; a call is logged', async () => {
+    const [{ id }] = await admin("select id from customers where name = 'Bluebonnet Homes' and company_id = (select company_id from profiles where email = 'owner@a.test')")
+    await admin("update customers set email = 'bo@bluebonnet.test' where id = $1", [id])
+    const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+    try {
+      const v = await open('pm', `/customers/${id}`); await v.check(['Messages']); v.done(); cleanup()
+      const m = await open('pm', `/messages?c=${id}`); await m.check(['Messages', 'Bluebonnet Homes', 'Nothing has been said yet', 'Send email'])
+      fireEvent.change([...m.container.querySelectorAll('label')].find((l) => l.textContent.startsWith('Subject')).querySelector('input'), { target: { value: 'Trim-out next week' } })
+      fireEvent.change(m.container.querySelector('textarea'), { target: { value: 'We plan to trim Lot 14 on Tuesday.' } })
+      fireEvent.click([...m.container.querySelectorAll('button')].find((b) => b.textContent === 'Send email'))
+      await shows(m, 'Email by'); await m.check(['Trim-out next week', 'We plan to trim Lot 14 on Tuesday.', 'to bo@bluebonnet.test', 'Sending'])
+      const [o] = await admin("select subject, body, link from outbox where to_addr = 'bo@bluebonnet.test'"); expect(o.subject).toBe('Trim-out next week'); expect(o.body).toContain('Acme Electric'); expect(o.link).toBe('')
+      fireEvent.change(m.container.querySelector('select[aria-label="Kind of message"]'), { target: { value: 'call_in' } })
+      fireEvent.change(m.container.querySelector('textarea'), { target: { value: 'Bo called back: Tuesday works.' } })
+      fireEvent.click([...m.container.querySelectorAll('button')].find((b) => b.textContent === 'Save'))
+      await shows(m, 'Call from them, logged by'); await m.check(['Bo called back: Tuesday works.']); expect(m.container.querySelector('.inbox-row.on').textContent).toContain('Bluebonnet Homes'); m.done()
+      await see('emp', '/messages', [], ['Bluebonnet Homes'])
+    } finally { await admin('delete from messages'); await admin("delete from outbox where to_addr = 'bo@bluebonnet.test'"); await admin("update customers set email = '' where id = $1", [id]); await admin('delete from change_log') }
+  })
+})

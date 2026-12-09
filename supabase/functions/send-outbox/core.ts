@@ -1,7 +1,7 @@
 // Turns one queued message into an email (Resend) or a text (Twilio) and says how it went.
 // No Deno or Node APIs here, only fetch, so the same file runs in the edge function and in qa/outbox.test.mjs.
 
-export type Row = { id: string; channel: string; to_addr: string; subject: string; body: string; link: string; company: string; site_url: string };
+export type Row = { id: string; channel: string; to_addr: string; subject: string; body: string; link: string; company: string; site_url: string; staff?: boolean; reply_to?: string | null };
 export type Env = { RESEND_API_KEY?: string; MAIL_FROM?: string; TWILIO_ACCOUNT_SID?: string; TWILIO_AUTH_TOKEN?: string; TWILIO_FROM?: string };
 export type Result = { result: "sent" | "retry" | "skipped" | "failed"; error?: string };
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
@@ -29,7 +29,7 @@ export function emailHtml(r: Row): string {
 <h1 style="font-size:19px;line-height:1.3;margin:0 0 10px">${esc(r.subject)}</h1>
 ${r.body ? `<p style="font-size:15px;line-height:1.5;margin:0;color:#33405A">${esc(r.body).replace(/\n/g, "<br>")}</p>` : ""}${button}
 </div>
-<p style="font-size:12px;color:#667085;margin:14px 6px 0">Sent by ${esc(r.company)} through CircuitIQ. ${isPortal(r) ? "If you weren't expecting this, you can ignore it." : toCustomer(r) ? "If you weren't expecting this, you can ignore it; nothing happens unless you sign." : "You can turn these emails off under your account, Notifications."}</p>
+<p style="font-size:12px;color:#667085;margin:14px 6px 0">Sent by ${esc(r.company)} through CircuitIQ. ${isPortal(r) ? "If you weren't expecting this, you can ignore it." : toCustomer(r) ? "If you weren't expecting this, you can ignore it; nothing happens unless you sign." : r.staff === false ? (r.reply_to ? `Reply to this email to reach ${esc(r.company)}.` : "") : "You can turn these emails off under your account, Notifications."}</p>
 </div></body></html>`;
 }
 
@@ -61,7 +61,7 @@ export async function deliver(r: Row, env: Env, fetchFn: Fetch = fetch as unknow
       const res = await fetchFn("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `outbox-${r.id}` },
-        body: JSON.stringify({ from: env.MAIL_FROM, to: [r.to_addr], subject: r.subject, html: emailHtml(r), text: emailText(r) }),
+        body: JSON.stringify({ from: env.MAIL_FROM, to: [r.to_addr], subject: r.subject, html: emailHtml(r), text: emailText(r), ...(r.reply_to ? { reply_to: r.reply_to } : {}) }),
       });
       return outcome(res, "Resend");
     }

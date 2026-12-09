@@ -100,7 +100,7 @@ export function CustomerDetail() {
         <Link className="back-btn" to="/customers">{Icon.up && <span style={{ display: 'inline-flex', transform: 'rotate(-90deg)' }}>{Icon.up}</span>}Customers</Link>
         <div className="page-head"><div><h1>{c.name}</h1>
           <p>{[CUSTOMER_KINDS[c.kind], fmtPhone(c.phone), c.email, c.address].filter(Boolean).join(' · ')}{!c.active && ' · inactive'}</p></div>
-          <div className="row">{s.is('owner', 'pm', 'accounting') && jobs.length > 0 && <button className="btn" onClick={() => setPortal(true)}>Builder page</button>}{can && <button className="btn" onClick={() => setEdit(true)}>{Icon.edit}Edit</button>}{s.is('owner', 'pm') && <button className="btn primary" onClick={() => setAdd(true)}>{Icon.plus}New job</button>}</div></div>
+          <div className="row"><Link className="btn" to={`/messages?c=${c.id}`}>Messages</Link>{s.is('owner', 'pm', 'accounting') && jobs.length > 0 && <button className="btn" onClick={() => setPortal(true)}>Builder page</button>}{can && <button className="btn" onClick={() => setEdit(true)}>{Icon.edit}Edit</button>}{s.is('owner', 'pm') && <button className="btn primary" onClick={() => setAdd(true)}>{Icon.plus}New job</button>}</div></div>
       </div>
 
       <Crud compact title="Contacts" table="contacts" where={(b) => b.eq('customer_id', id)} order="name" asc noun="contact" canWrite={can} fields={contactFields} base={{ customer_id: id }} empty="No contacts yet. Add the people you deal with here."
