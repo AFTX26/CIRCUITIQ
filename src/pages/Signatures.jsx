@@ -39,7 +39,7 @@ export function Signatures() {
           <thead><tr><th>Document</th><th>Customer</th><th className="num">Amount</th><th>Sent</th><th>Opened</th><th>Status</th><th /></tr></thead>
           <tbody>{rows.map((r) => { const [label, tone] = STATE[r.state] || [r.state, 'muted']; return (
             <tr key={r.token}>
-              <td data-label="Document"><b>{r.open ? <Link to={r.open}>{r.title}</Link> : r.title}</b><div className="small muted">{KIND[r.kind]}</div></td>
+              <td data-label="Document"><b>{r.open ? <Link to={r.open}>{r.title}</Link> : r.title}</b><div className="small muted">{KIND[r.kind]}{r.signer_label ? ` · ${r.signer_label}` : ''}</div></td>
               <td data-label="Customer">{r.customer || '—'}</td>
               <td data-label="Amount" className="num">{r.amount != null ? money2(r.amount) : '—'}</td>
               <td data-label="Sent">{r.send_count ? <>{ago(r.last_sent_at)}<div className="small muted">{[r.sent_to_email, r.sent_to_phone].filter(Boolean).join(', ')}{r.send_count > 1 ? ` · ${r.send_count} times` : ''}</div></> : <span className="muted">Not sent</span>}</td>

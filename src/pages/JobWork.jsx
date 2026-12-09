@@ -48,12 +48,12 @@ const K_STATUS = { draft: ['Draft', '#5A667B'], sent: ['Sent for signature', '#1
 export function Contracts({ job, lead }) {
   const j = job || { name: lead.title, customer_name: lead.customer_name, address: lead.address, city: lead.city, plan_name: lead.plan_name }
   const key = job ? (job.lead_id ? ['lead_id', job.lead_id] : ['job_id', job.id]) : ['lead_id', lead.id], owner = job ? { job_id: job.id } : { lead_id: lead.id }
-  const s = useSession(); const toast = useToast(); const [tick, setTick] = useState(0); const [add, setAdd] = useState(false), [edit, setEdit] = useState(null), [link, setLink] = useState(null), [counter, setCounter] = useState(null)
+  const s = useSession(); const toast = useToast(); const [tick, setTick] = useState(0); const [add, setAdd] = useState(false), [edit, setEdit] = useState(null), [link, setLink] = useState(null), [counter, setCounter] = useState(null), [signer, setSigner] = useState(null)
   const can = s.is('owner', 'pm', 'estimator'); const again = () => setTick((t) => t + 1)
   const { data, loading, error } = useLoad(async () => {
     const [rows, templates] = await Promise.all([q(db('contracts').select('*').eq(key[0], key[1]).order('number')), q(db('contract_templates').select('id, name, body').eq('active', true).order('name'))])
-    const links = rows.length ? await q(db('sign_links').select('token, ref_id, created_at, revoked_at, viewed_at').eq('kind', 'contract').in('ref_id', rows.map((r) => r.id)).order('created_at')) : []
-    return { rows: rows.map((r) => ({ ...r, link: links.filter((l) => l.ref_id === r.id && (!l.revoked_at || r.status === 'void')).pop() })), templates }
+    const links = rows.length ? await q(db('sign_links').select('token, ref_id, created_at, revoked_at, viewed_at, signed_at, decision, signer_name, signer_label, sent_to_email, sent_to_phone').eq('kind', 'contract').in('ref_id', rows.map((r) => r.id)).order('created_at')) : []
+    return { rows: rows.map((r) => ({ ...r, link: links.filter((l) => l.ref_id === r.id && (!l.revoked_at || r.status === 'void')).pop(), signers: links.filter((l) => l.ref_id === r.id && !l.revoked_at) })), templates }
   }, [key[1], tick])
   if (loading || error) return <Loading error={error} />
   const url = (t) => `${window.location.origin}/sign/${t}`
@@ -63,6 +63,8 @@ export function Contracts({ job, lead }) {
     again(); setEdit(row)
   }
   const send = async (r) => { await act(toast, async () => { const token = await rpc('contract_send', { p_id: r.id }); setLink({ id: r.id, url: url(token) }); again() }, 'Ready to send') }
+  const addSigner = async (r, v) => { const token = await rpc('contract_add_signer', { p_id: r.id, p_label: v.label }); setLink({ id: r.id, url: url(token), extra: v.label || 'the added signer' }); again() }
+  const dropSigner = async (l) => { if (!(await askConfirm({ title: 'Take this signer off?', message: 'Their link stops working. If everyone else has signed, the contract is signed.', confirmLabel: 'Take them off', danger: true }))) return; if (await act(toast, () => rpc('contract_remove_signer', { p_token: l.token }), 'Signer taken off')) again() }
   const voidIt = async (r) => { if (!(await askConfirm({ title: `Void contract ${r.number}?`, message: r.status === 'sent' ? 'Its signing link stops working.' : '', confirmLabel: 'Void', danger: true }))) return; if (await act(toast, () => q(db('contracts').update({ status: 'void' }).eq('id', r.id)), 'Voided')) again() }
   const remove = async (r) => { if (!(await askConfirm({ title: 'Delete this draft?', confirmLabel: 'Delete', danger: true }))) return; if (await act(toast, () => q(db('contracts').delete().eq('id', r.id)), 'Deleted')) again() }
   const copy = async (r) => { await act(toast, async () => { const [row] = await q(db('contracts').insert({ ...owner, title: r.title, body: r.body }).select('*')); again(); setEdit(row) }, 'Copied to a new draft') }
@@ -76,18 +78,23 @@ export function Contracts({ job, lead }) {
         : data.rows.map((r) => (
           <div className="card" key={r.id}>
             <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}><h2 style={{ margin: 0 }}>{r.number}. {r.title}</h2><Status map={K_STATUS} value={r.status} /></div>
-            <p className="small muted" style={{ margin: '4px 0 10px' }}>{r.status === 'signed' ? `Signed by ${r.signed_by_name} on ${fmtDate(r.signed_at)}. ${r.countersigned_at ? `Countersigned by ${r.countersigned_name} on ${fmtDate(r.countersigned_at)}: fully signed.` : 'Waiting for an owner to countersign.'}` : r.status === 'declined' ? `Declined by ${r.signed_by_name}.` : r.status === 'sent' ? (r.link?.viewed_at ? `Opened by the customer ${fmtDate(r.link.viewed_at)}; not signed yet.` : 'Sent; not opened yet.')
+            <p className="small muted" style={{ margin: '4px 0 10px' }}>{r.status === 'signed' ? `Signed by ${r.signed_by_name} on ${fmtDate(r.signed_at)}. ${r.countersigned_at ? `Countersigned by ${r.countersigned_name} on ${fmtDate(r.countersigned_at)}: fully signed.` : 'Waiting for an owner to countersign.'}` : r.status === 'declined' ? `Declined by ${r.signed_by_name}.` : r.status === 'sent' ? (r.signers.length > 1 ? `${r.signers.filter((l) => l.signed_at).length} of ${r.signers.length} signers have signed.` : r.link?.viewed_at ? `Opened by the customer ${fmtDate(r.link.viewed_at)}; not signed yet.` : 'Sent; not opened yet.')
               : r.status === 'draft' ? (blanksLeft(r.body).length ? `Blanks to fill before sending: ${blanksLeft(r.body).join(', ')}` : 'Draft. Read it through, then send it for signature.') : 'Void.'}</p>
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <button className="btn small" onClick={() => setEdit(r)}>{r.status === 'draft' && can ? <>{Icon.edit}Edit</> : 'Read'}</button>
               {can && ['draft', 'sent'].includes(r.status) && <button className="btn small primary" onClick={() => send(r)}>{Icon.send}{r.status === 'sent' ? 'New link' : 'Send for signature'}</button>}
               {r.link && r.status !== 'draft' && <a className="btn small" href={url(r.link.token)} target="_blank" rel="noreferrer">{r.status === 'signed' ? 'Open the signed copy' : 'Open what the customer sees'}</a>}
+              {can && r.status === 'sent' && r.signers.length > 0 && r.signers.length < 6 && <button className="btn small" onClick={() => setSigner(r)}>{Icon.plus}Add another signer</button>}
               {r.status === 'signed' && !r.countersigned_at && s.is('owner') && <button className="btn small primary" onClick={() => setCounter(r)}>{Icon.edit}Countersign</button>}
               {can && ['declined', 'void', 'signed'].includes(r.status) && <button className="btn small ghost" onClick={() => copy(r)}>{Icon.copy}Copy to a new draft</button>}
               {can && ['draft', 'sent', 'declined'].includes(r.status) && (r.status === 'draft' ? <button className="btn small ghost danger" onClick={() => remove(r)}>{Icon.trash}Delete</button> : <button className="btn small ghost" onClick={() => voidIt(r)}>Void</button>)}
             </div>
-            {link?.id === r.id && <div style={{ marginTop: 12 }}><p className="muted small" style={{ margin: '0 0 6px' }}>Send this link to the customer. You’re told when they sign.</p><CopyLink link={link.url} label="Contract link" /><SendLink link={link.url} /></div>}
+            {r.status === 'sent' && r.signers.length > 1 && <ul className="plain signers">{r.signers.map((l, i) => <li key={l.token} className="row between" style={{ gap: 8, flexWrap: 'wrap' }}><span><b>{l.signer_label || (i === 0 ? 'First signer' : `Signer ${i + 1}`)}</b>: {l.signed_at ? `signed by ${l.signer_name} ${fmtDate(l.signed_at)}` : l.viewed_at ? `opened ${fmtDate(l.viewed_at)}, not signed` : l.sent_to_email || l.sent_to_phone ? `sent to ${l.sent_to_email || l.sent_to_phone}, not opened` : 'link not sent yet'}</span>
+              {can && !l.signed_at && <span className="row" style={{ gap: 6 }}><button className="link-btn" onClick={() => setLink({ id: r.id, url: url(l.token), extra: l.signer_label || `signer ${i + 1}` })}>Get the link</button><button className="link-btn" onClick={() => dropSigner(l)}>Take off</button></span>}</li>)}</ul>}
+            {link?.id === r.id && <div style={{ marginTop: 12 }}><p className="muted small" style={{ margin: '0 0 6px' }}>{link.extra ? `This link is for ${link.extra} only. Each signer has their own.` : 'Send this link to the customer. You’re told when they sign.'}</p><CopyLink link={link.url} label="Contract link" /><SendLink key={link.url} link={link.url} /></div>}
           </div>))}
+      {signer && <FormModal title="Add another signer" saveLabel="Make their link" initial={{ label: '' }} onClose={() => setSigner(null)} onSave={(v) => addSigner(signer, v)} fields={[{ key: 'label', label: 'Who is this for', placeholder: 'Spouse, co-owner, lender', span2: true }]}>
+        <p className="muted small" style={{ margin: 0 }}>They get their own link to the same contract. It is signed when everyone has signed, and declined if anyone declines. Up to six signers.</p></FormModal>}
       {counter && <Countersign contract={counter} onClose={() => setCounter(null)} onDone={() => { setCounter(null); again() }} />}
       {add && <FormModal title="New contract" saveLabel="Create draft" onClose={() => setAdd(false)} onSave={create} initial={{ title: 'Electrical work agreement', template_id: data.templates[0]?.id || '' }}
         fields={[{ key: 'template_id', label: 'Start from', type: 'select', options: [...data.templates.map((t) => [t.id, t.name]), ['', 'A blank page']] }, { key: 'title', label: 'Title', required: true }]}>

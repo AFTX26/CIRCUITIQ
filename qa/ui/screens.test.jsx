@@ -918,8 +918,8 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       click(v.container, 'Start this call'); await shows(v, 'Mark done')
       fireEvent.change(v.container.querySelector('select[aria-label="Add from the price book"]'), { target: { value: pi.id } }); await shows(v, '$95.00'); expect(v.container.querySelector('[aria-label="Line 1 price"]')).toBeNull()   // a tech can't set prices
       await waitFor(() => expect(v.container.querySelector('[aria-label="Line 1 quantity"]')).toBeTruthy())
-      typeIn(v.container, '[aria-label="Line 1 quantity"]', '2'); click(v.container, 'Save the work'); await shows(v, '$190.00')
-      click(v.container, 'Mark done'); await waitFor(() => expect(v.container.querySelector('textarea')).toBeTruthy()); typeIn(v.container, 'textarea', 'Replaced two receptacles feeding the porch.'); click(v.container, 'Send to the office')
+      typeIn(v.container, '[aria-label="Line 1 quantity"]', '2'); click(v.container, 'Save the work'); await shows(v, '$190.00'); await v.check()
+      click(v.container, 'Mark done'); await waitFor(() => typeIn(v.container, 'textarea', 'Replaced two receptacles feeding the porch.')); click(v.container, 'Send to the office')
       await shows(v, 'Done. Replaced two receptacles'); v.done()
       // accounting bills it
       v = await open('acct', `/service/${c.id}`); await v.check(['Done, to bill', 'Replaced two receptacles', 'Bill $190.00', 'Line 1 price'.slice(0, 0)])
@@ -991,6 +991,26 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       const vd = await open('owner', '/financials?tab=vendors'); await vd.check(['Vendors']); click(vd.container, 'Add'); await shows(vd, 'Gets a 1099'); await vd.check(['Tax class, from the W-9', 'W-9 on file']); vd.done()
     } finally { URL.createObjectURL = c0; URL.revokeObjectURL = r0 || (() => {}) }
   }, 60000)
+  it('a contract with two signers: each has a link, the card counts them, and the signing page says who else signs', async () => {
+    const [o] = await admin("select id, company_id from profiles where email = 'owner@a.test'")
+    const [job] = await admin(`select id from jobs where company_id = '${o.company_id}' order by number limit 1`)
+    const [k] = await admin(`insert into contracts (company_id, job_id, title, body) values ('${o.company_id}', '${job.id}', 'Two signer test agreement', 'The contractor will wire the house for the agreed price, as written here.') returning id`)
+    const sig = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true })
+    try {
+      let v = await open('pm', `/jobs/${job.id}?tab=contracts`); await shows(v, 'Two signer test agreement')
+      const card = () => [...v.container.querySelectorAll('.card')].find((c) => /Two signer test agreement/.test(c.textContent))
+      click(card(), 'Send for signature'); await shows(v, 'Or send it from here')
+      await shows(v, 'Add another signer'); click(card(), 'Add another signer'); const d = await dialog()
+      fireEvent.change(d.querySelector('input'), { target: { value: 'Spouse' } }); click(d, 'Make their link')
+      await shows(v, 'This link is for Spouse only'); await shows(v, '0 of 2 signers have signed'); expect(card().textContent).toContain('First signer'); v.done(); cleanup()
+      const links = await admin(`select token, signer_label from sign_links where ref_id = '${k.id}' and revoked_at is null order by created_at`); expect(links.map((l) => l.signer_label)).toEqual(['', 'Spouse'])
+      signInAs(null); await supabase.rpc('sign_submit', { p_token: links[0].token, p_decision: 'accepted', p_name: 'Bo Builder', p_title: '', p_signature: sig, p_consent: true })
+      const c = await open(null, `/sign/${links[1].token}`); await c.check(['Two signer test agreement', 'You are signing as: Spouse', 'Already signed: Bo Builder', 'Accept and sign']); c.done(); cleanup()
+      const c1 = await open(null, `/sign/${links[0].token}`); await c1.check(['Accepted and signed by', 'One other signer still has to sign']); c1.done(); cleanup()
+      v = await open('pm', `/jobs/${job.id}?tab=contracts`); await shows(v, '1 of 2 signers have signed'); await v.check(['signed by Bo Builder', 'Take off']); v.done()
+    } finally { await admin(`begin; select set_config('app.contract_decide', '1', true); delete from sign_links where ref_id = '${k.id}'; alter table contracts disable trigger user; delete from contracts where id = '${k.id}'; alter table contracts enable trigger user; commit`); await admin("delete from notifications where title like '%Two signer test agreement%'"); await admin("delete from change_log") }
+  })
   it('signing: the link is sent from the app, the signer agrees to sign electronically, and an owner countersigns a contract', async () => {
     const [o] = await admin("select id, company_id from profiles where email = 'owner@a.test'")
     const [job] = await admin(`select id from jobs where company_id = '${o.company_id}' order by number limit 1`)

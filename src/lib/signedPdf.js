@@ -52,6 +52,8 @@ export async function signedPdf(d, { download = true } = {}) {
   // ---- signatures ----
   y -= 10; hr(); text('Signatures', { f: bold, size: 12, gap: 6 })
   await sigBlock(d.kind === 'contract' ? 'Customer' : 'Accepted by', d.signature, d.signer_name || '', d.signer_title, d.signed_at)
+  for (const c of d.cosigners || []) if (c.signature) await sigBlock(c.label || 'Customer', c.signature, c.name || '', c.title, c.at)
+  if (d.kind === 'contract' && d.waiting > 0) text(`${d.waiting} other signer${d.waiting === 1 ? ' has' : 's have'} not signed yet; the contract is not complete.`, { size: 10, color: rgb(0.7, 0.33, 0.04) })
   if (d.kind === 'contract') { if (d.countersign) await sigBlock(`For ${co.name || 'the contractor'}`, d.countersign.signature, d.countersign.name, d.countersign.title, d.countersign.at); else text(`Not yet countersigned by ${co.name || 'the contractor'} when this copy was made.`, { size: 10, color: rgb(0.7, 0.33, 0.04) }) }
 
   // ---- certificate ----
