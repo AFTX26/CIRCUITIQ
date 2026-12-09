@@ -1,6 +1,7 @@
 // Owner-only settings: the company, the rules for crew work orders and pay, people and invitations, and the lists
 // the rest of the system picks from.
 import { BackupCard } from './History'
+import { AddCompany, AwayPeople } from '../components/Companies'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { db, q, rpc, useLoad, act } from '../lib/db'
@@ -53,6 +54,7 @@ function People() {
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Login</th><th /></tr></thead>
         <tbody>{data.people.map((p) => <tr key={p.id}><td><strong>{p.full_name || '—'}</strong></td><td>{p.email}</td><td>{ROLES[p.role]}{p.crew_id && <span className="muted small"> · {crew[p.crew_id]}</span>}</td><td>{p.active ? <Pill color="#16803C">On</Pill> : <Pill>Off</Pill>}</td>
           <td className="acts"><button className="icon-btn" aria-label="Edit" onClick={() => setEdit(p)}>{Icon.edit}</button></td></tr>)}</tbody></table></div>
+      <AwayPeople />
       <Crud title="Invitations" table="invites" where={(b) => b.is('accepted_at', null)} order="created_at" noun="invitation" addLabel="Invite someone" reloadKey={tick}
         empty="Invite office staff and field employees here. Invite a crew lead from the crew’s own page."
         beforeSave={(v) => ({ ...v, email: cleanEmail(v.email).toLowerCase() })}
@@ -197,6 +199,7 @@ export function Settings() {
       <PageHead title="Settings" />
       <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['delivery', 'Email and text'], ['data', 'Backup and history'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
       {tab === 'company' && <SettingsForm fields={COMPANY} />}
+      {tab === 'company' && <AddCompany />}
       {tab === 'crewpay' && <Crud title="Crew pay by house size" table="crew_rate_tiers" order="effective_on" noun="bracket" addLabel="Add a bracket"
         empty="No brackets. Each crew then needs its own rate under Crews, Rates."
         fields={[{ key: 'phase', label: 'Phase', type: 'select', required: true, options: CREW_PHASES, default: 'rough' }, { key: 'over_sqft', label: 'For houses over (sq ft under roof)', type: 'number', required: true, default: 0, hint: '0 = from the first square foot' },

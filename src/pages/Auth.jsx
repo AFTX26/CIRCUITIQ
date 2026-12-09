@@ -1,5 +1,6 @@
 // Sign in, create an account, reset a password, and the first screen after sign-up (accept an invitation, or set up
 // the company if you're the first one here).
+import { OtherCompanies } from '../components/Companies'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -86,7 +87,7 @@ export function Welcome() {
   if (loading) return <div className="auth"><p className="muted">Loading…</p></div>
   return (
     <div className="auth"><BrandHead /><div className="card">
-      {s.inactive ? <><h1>Your login is turned off</h1><p className="muted">Ask your company’s owner to turn it back on.</p></>
+      {s.inactive ? <><h1>Your login is turned off</h1><p className="muted">Ask your company’s owner to turn it back on.</p><OtherCompanies /></>
         : invite ? <>
           <h1>Join {invite.company}</h1>
           <p className="muted">You’ve been invited as {ROLES[invite.role] || invite.role}.</p>

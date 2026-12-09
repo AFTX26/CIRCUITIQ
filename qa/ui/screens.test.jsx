@@ -1208,3 +1208,28 @@ describe('the field app with no signal', () => {
     } finally { net(true); localStorage.clear(); await admin('delete from time_entries where employee_id = $1', [U.emp.id]) }
   })
 })
+
+describe('one login, several companies', () => {
+  it('an owner adds a second company, switches to it from the account menu, and the first one’s records are gone from view', async () => {
+    const assign = vi.fn(); const loc = window.location; Object.defineProperty(window, 'location', { value: { ...loc, origin: loc.origin, assign }, configurable: true })
+    const [me] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    try {
+      let v = await open('owner', '/settings'); await v.check(['Another company'])
+      fireEvent.change(v.container.querySelector('input[placeholder="Second Electric LLC"]'), { target: { value: 'Second Electric LLC' } })
+      fireEvent.click([...v.container.querySelectorAll('button')].find((b) => b.textContent === 'Add the company'))
+      await waitFor(() => expect(v.container.textContent).toContain('Second Electric LLC is ready'), { timeout: 8000 })
+      fireEvent.click(v.container.querySelector('button[aria-label="Account"]')); await waitFor(() => expect(v.container.textContent).toContain('Switch company'))
+      fireEvent.click([...v.container.querySelectorAll('button.item')].find((b) => b.textContent.startsWith('Second Electric LLC')))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/'), { timeout: 8000 }); v.done(); cleanup()
+      v = await open('owner', '/customers'); await v.check(['Customers'], ['Bluebonnet Homes'])
+      expect(v.container.querySelector('.rail .co').textContent).toBe('Second Electric LLC'); v.done(); cleanup()
+      signInAs(U.pm); const { data: away } = await supabase.rpc('company_away'); expect(away).toBeNull()   // not an owner
+      signInAs(U.owner); await supabase.rpc('company_switch', { p_company: me.company_id })
+      await see('owner', '/customers', ['Bluebonnet Homes'])
+    } finally {
+      Object.defineProperty(window, 'location', { value: loc, configurable: true })
+      await admin("select set_config('ciq.switching', '1', false)"); await admin(`update profiles set company_id = '${me.company_id}', role = 'owner', active = true where email = 'owner@a.test'`); await admin("select set_config('ciq.switching', '', false)")
+      await admin("delete from memberships"); await admin("delete from companies where name = 'Second Electric LLC'"); await admin('delete from change_log')
+    }
+  })
+})

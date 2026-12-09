@@ -1,5 +1,6 @@
 // The frame around every signed-in screen: the office rail and top bar, or the phone-first portal for crews and
 // field employees. Notifications and the account menu live here.
+import { CompanyMenu } from './Companies'
 import { MyInspections } from '../pages/Inspections'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -165,6 +166,7 @@ function Account() {
       {open && (
         <div className="pop" style={{ width: 250, color: 'var(--ink)' }}>
           <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}><strong>{s.profile?.full_name || s.user?.email}</strong><div className="small muted">{ROLES[s.role]}</div><div className="small faint">{s.user?.email}</div></div>
+          <CompanyMenu />
           <button className="item link-btn" style={{ width: '100%', textAlign: 'left', color: 'var(--ink)' }} onClick={() => { setOpen(false); setPrefs(true) }}>Notifications</button>
           <button className="item link-btn" style={{ width: '100%', textAlign: 'left', color: 'var(--ink)' }} onClick={theme}>Switch light / dark</button>
           <button className="item link-btn" style={{ width: '100%', textAlign: 'left', color: 'var(--ink)' }} onClick={s.signOut}>Sign out</button>
