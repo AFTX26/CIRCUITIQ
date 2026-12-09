@@ -12,6 +12,7 @@ import { MasterSchedule } from './pages/MasterSchedule'
 import { ChangeOrdersAll, InspectionsAll } from './pages/Overviews'
 import { Renewals } from './pages/Renewals'
 import { Signatures } from './pages/Signatures'
+import { History } from './pages/History'
 import { Purchasing, PurchaseOrder } from './pages/Purchasing'
 import { Service, ServiceCall } from './pages/Service'
 import { Safety } from './pages/Safety'
@@ -115,6 +116,7 @@ function OfficeApp() {
           <Route path="/purchasing" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Purchasing /></Only>} />
           <Route path="/purchasing/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={PurchaseOrder} /></Only>} />
           <Route path="/signatures" element={<Only roles={['owner', 'pm', 'estimator', 'accounting']}><Signatures /></Only>} />
+          <Route path="/history" element={<Only roles={['owner', 'accounting']}><History /></Only>} />
           <Route path="/renewals" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Renewals /></Only>} />
           <Route path="/schedule" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><MasterSchedule /></Only>} />
           <Route path="/crews" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Crews /></Only>} />

@@ -1142,3 +1142,21 @@ describe('out for signature', () => {
     } finally { await admin("update companies set sign_reminder_days = 3"); await admin("delete from sign_links where token = $1", [token]); await admin("delete from outbox where link = $1", ['/sign/' + token]); await admin("delete from activity where action in ('sign_reminder_sent', 'sign_link_sent') and entity = 'sign_link' and entity_id not in (select ref_id from sign_links)") }
   })
 })
+
+describe('change history and backup', () => {
+  it('an edit shows with its before and after; the owner downloads a backup, which is noted', async () => {
+    const [{ id }] = await admin("select id from customers where name = 'Bluebonnet Homes' and company_id = (select company_id from profiles where email = 'owner@a.test')")
+    let v = await open('owner', `/customers/${id}`); await v.check(['Bluebonnet Homes']); v.done(); cleanup()
+    signInAs(U.owner); await supabase.from('customers').update({ notes: 'Pays on the 10th' }).eq('id', id)
+    try {
+      v = await open('owner', '/history'); await v.check(['Change history', 'changed customer', 'Bluebonnet Homes', 'Notes', 'Pays on the 10th', 'blank'])
+      fireEvent.change(v.container.querySelector('select[aria-label="Kind of record"]'), { target: { value: 'vendors' } })
+      await waitFor(() => expect(v.container.textContent).not.toContain('Pays on the 10th')); v.done(); cleanup()
+      const { fetchBackup, backupWorkbook } = await import('../../src/pages/History.jsx')
+      signInAs(U.owner); const data = await fetchBackup(); expect(data.companies.length).toBe(1); expect(data.jobs.length).toBeGreaterThan(0); expect(data.outbox).toBeUndefined()
+      const bytes = await backupWorkbook(data); expect(bytes.byteLength).toBeGreaterThan(5000)
+      v = await open('owner', '/settings?tab=data'); await v.check(['Download a backup', 'Download as a workbook (.xlsx)', 'Open the change history']); v.done(); cleanup()
+      await see('acct', '/history', ['downloaded a backup of all company data']); await see('pm', '/history', ['Not available'])
+    } finally { await admin("update customers set notes = '' where id = $1", [id]); await admin("delete from change_log") }
+  })
+})
