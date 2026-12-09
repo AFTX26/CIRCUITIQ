@@ -41,7 +41,7 @@ export function MyWork() {
   const [day, setDay] = useState(today), [scope, setScope] = useState('all'), [mapAll, setMapAll] = useState(false)
   const grid = monthGrid(day), ws = weekStart(day)
   const [from, to] = view === 'month' ? [grid.days[0], grid.days[grid.days.length - 1]] : view === 'week' ? [ws, addDays(ws, 6)] : [day, day]
-  const { data, loading, error } = useLoad(() => rpc('my_work', { p_from: from, p_to: to }), [from, to])
+  const { data, loading, error } = useLoad(() => rpc('my_work', { p_from: from, p_to: to }), [from, to], { cache: `mywork-${from}-${to}` })
   const pick = (v) => { setView(v); try { localStorage.setItem('ciq-cal-view', v) } catch { /* storage off */ } }
   const step = (n) => setDay(view === 'month' ? iso(new Date(D(day).getFullYear(), D(day).getMonth() + n, 1, 12)) : addDays(day, view === 'week' ? 7 * n : n))
   const all = (data || []).filter((x) => scope === 'all' || x.mine), on = (d) => all.filter((x) => x.d1 && x.d1 <= d && d <= x.d2)
@@ -58,7 +58,7 @@ export function MyWork() {
       <div className="card-head"><h2>{office ? 'Work map and schedule' : 'My work: map and schedule'}</h2>
         {office && <div className="seg" role="group" aria-label="Whose work"><button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>Everyone</button><button className={scope === 'mine' ? 'on' : ''} onClick={() => setScope('mine')}>Mine</button></div>}
       </div>
-      {error ? <p className="bad">{error.message || String(error)}</p> : <>
+      {error ? <p className={/fetch|connection/i.test(String(error.message || error)) ? 'muted' : 'bad'}>{/fetch|connection/i.test(String(error.message || error)) ? 'No connection. This shows when you have signal.' : error.message || String(error)}</p> : <>
         <SiteMap places={places} height={300} label="Map of the work" offline="The map couldn’t be reached just now. The work is on the calendar below." empty={loading && !data ? 'Loading…' : mapAll ? 'Nothing with an address in these dates.' : 'No open work with an address right now.'} />
         <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div className="cal-legend">{kinds.map((k) => <span key={k}><i style={{ background: KIND[k][1] }} />{KIND[k][0]}</span>)}</div>

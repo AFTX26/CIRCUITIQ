@@ -47,5 +47,6 @@ $P -q -c "insert into job_files (company_id, job_id, kind, name, path) select co
 python3 qa/visual/walk.py sampleowner@sample.test "$JOB" "$OUT" || fail=1
 echo "== room photos on a phone, as a crew lead"; python3 qa/visual/rooms_phone.py lead1@crew.test "$CWO" "$OUT" || fail=1
 python3 qa/visual/rooms_phone.py lead1@crew.test "$CWO" "$OUT" old || fail=1
+echo "== the field app with no signal"; python3 qa/visual/offline.py emp@a.test "$OUT" || fail=1
 echo "== field employee, 390px"; python3 qa/visual/shots.py emp@a.test "$OUT" 390 /field /field/time || fail=1
 [ $fail = 0 ] && echo "ALL SCREENS FIT" || { echo "SOME SCREENS FAILED"; exit 1; }

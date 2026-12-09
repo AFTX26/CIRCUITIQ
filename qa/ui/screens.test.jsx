@@ -1180,3 +1180,31 @@ describe('change history and backup', () => {
     } finally { await admin("update customers set notes = '' where id = $1", [id]); await admin("delete from change_log") }
   })
 })
+
+describe('the field app with no signal', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+  const net = (on) => { Object.defineProperty(window.navigator, 'onLine', { value: on, configurable: true }); window.dispatchEvent(new Event(on ? 'online' : 'offline')) }
+  it('a clock-in made offline shows as waiting, then sends itself with the time of the tap', async () => {
+    await admin('delete from time_entries where employee_id = $1', [U.emp.id]); localStorage.clear()
+    try {
+      const v = await open('emp', '/field'); await v.check(['Not clocked in'], ['No connection'])
+      net(false); await shows(v, 'No connection.')
+      click(v.container, 'Clock in'); const d = await dialog()
+      fireEvent.change(d.querySelector('select'), { target: { value: ID.job } }); click(d, 'Clock in')
+      await shows(v, 'Clocked in, waiting to send'); await shows(v, '1 waiting to send: Clock in')
+      expect((await admin('select count(*)::int n from time_entries where employee_id = $1', [U.emp.id]))[0].n).toBe(0)
+      const tapped = JSON.parse(localStorage.getItem(`ciq-outq-${U.emp.id}`))[0].args.p_at
+      net(true)
+      await waitFor(async () => expect((await admin('select count(*)::int n from time_entries where employee_id = $1 and clock_out is null', [U.emp.id]))[0].n).toBe(1), { timeout: 8000 })
+      await waitFor(() => { const t = v.container.textContent; expect(t).toContain('Clocked in'); expect(t).not.toContain('waiting to send'); expect(t).not.toContain('No connection') }, { timeout: 8000 })
+      const [e] = await admin('select clock_in, sent_late from time_entries where employee_id = $1', [U.emp.id]); expect(new Date(e.clock_in).toISOString().slice(0, 19)).toBe(tapped.slice(0, 19)); expect(e.sent_late).toBe(false)
+      // something the server refuses is kept and shown, not lost
+      await waitFor(() => expect([...v.container.querySelectorAll('button')].some((b) => b.textContent === 'Clock out')).toBe(true))
+      net(false); click(v.container, 'Clock out'); await shows(v, 'Not clocked in')
+      await admin('delete from time_entries where employee_id = $1', [U.emp.id]); net(true)
+      await shows(v, 'Clock out from'); await shows(v, 'wasn’t recorded'); click(v.container, 'Dismiss'); await waitFor(() => expect(v.container.textContent).not.toContain('wasn’t recorded')); v.done()
+    } finally { net(true); localStorage.clear(); await admin('delete from time_entries where employee_id = $1', [U.emp.id]) }
+  })
+})

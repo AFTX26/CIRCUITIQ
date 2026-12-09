@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { safeFileName } from './format'
+import { cacheGet, cachePut, isNetErr } from './offline'
 
 const friendly = (e) => {
   const m = e?.message || String(e)
@@ -20,7 +21,8 @@ export const rpc = (fn, args) => q(supabase.rpc(fn, args))
 export const db = (table) => supabase.from(table)
 
 // Loads data for a screen. `load` runs on mount and whenever deps change; reload() runs it again.
-export function useLoad(load, deps = []) {
+// With { cache: 'key' } the last good copy is kept on the device and shown (stale: when it was saved) if there is no signal.
+export function useLoad(load, deps = [], { cache } = {}) {
   const [state, setState] = useState({ data: null, loading: true, error: null })
   const seq = useRef(0)
   const run = useCallback(async () => {
@@ -28,7 +30,10 @@ export function useLoad(load, deps = []) {
     try {
       const data = await load()
       if (mine === seq.current) setState({ data, loading: false, error: null })
+      if (cache) cachePut(cache, data)
     } catch (e) {
+      const kept = cache && isNetErr(e) ? cacheGet(cache) : null
+      if (kept) { if (mine === seq.current) setState({ data: kept.data, loading: false, error: null, stale: kept.at }); return }
       if (mine === seq.current) setState((s) => ({ data: s.data, loading: false, error: e.message || String(e) }))
     }
   }, deps) // eslint-disable-line react-hooks/exhaustive-deps

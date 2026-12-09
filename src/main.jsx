@@ -20,3 +20,6 @@ createRoot(document.getElementById('root')).render(
     </BrowserRouter>
   </React.StrictMode>,
 )
+
+// Keep the app's files on the device so the field app opens with no signal (not on a developer's machine).
+if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}) })

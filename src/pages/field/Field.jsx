@@ -7,6 +7,7 @@ import { db, q, rpc, useLoad, act, uploadFile, openFile } from '../../lib/db'
 import { FormModal, Loading } from '../../components/forms'
 import { BackLink, Field, Icon, Pill, useToast } from '../../components/ui'
 import { useSession } from '../../lib/session'
+import { sendOrQueue, useOutbox } from '../../lib/offline'
 import { PHASES } from '../../lib/constants'
 import { dayISO, fmtDate, todayISO } from '../../lib/format'
 
@@ -22,27 +23,32 @@ const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good mor
 
 // The time clock itself, used on Today (compact) and on the Time tab (with the large running clock).
 function ClockCard({ big, onChange }) {
-  const toast = useToast(); const today = todayISO()
+  const toast = useToast(); const today = todayISO(); const out = useOutbox()
   const [dlg, setDlg] = useState(false); const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [, setNow] = useState(0)
   const { data, reload } = useLoad(async () => {
     const [open, items, jobs, codes] = await Promise.all([q(db('time_entries').select('*').is('clock_out', null).maybeSingle()), q(db('schedule_items').select('job_id, cost_code_id').eq('work_date', today).limit(1)),
       q(db('job_directory').select('id, number, name, address, city, status').order('number', { ascending: false })), q(db('cost_codes').select('id, code, name').eq('active', true).order('code'))])
     return { open, items, jobs, codes }
-  }, [])
+  }, [], { cache: 'clock' })
+  useEffect(() => { if (out.sent) reload() }, [out.sent]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(() => setNow((n) => n + 1), big ? 1000 : 30000); return () => clearInterval(t) }, [big])
   if (!data) return <div className="card"><p className="muted" style={{ margin: 0 }}>Loading the clock…</p></div>
   const done = () => { reload(); onChange?.() }
-  const j = data.open && data.jobs.find((x) => x.id === data.open.job_id)
-  const clockIn = async (v) => { const g = await where(); await rpc('clock_in', { p_job: v.job_id, p_phase: v.phase, p_cost_code: v.cost_code_id, p_lat: g.lat ?? null, p_lng: g.lng ?? null }); toast('Clocked in'); done() }
-  const clockOut = async () => { setBusy(true); const g = await where(); const ok = await act(toast, () => rpc('clock_out', { p_note: note, p_lat: g.lat ?? null, p_lng: g.lng ?? null }), 'Clocked out'); setBusy(false); if (ok) { setNote(''); done() } }
-  const ms = data.open ? Date.now() - new Date(data.open.clock_in).getTime() : 0, mins = Math.floor(ms / 60000)
+  // taps still waiting to send count: a clock-in made with no signal shows as clocked in
+  let open = data.open; for (const it of out.items) { if (it.error) continue; if (it.name === 'clock_in') open = { clock_in: it.args.p_at, job_id: it.args.p_job, phase: it.args.p_phase, waiting: true }; else if (it.name === 'clock_out') open = null }
+  const j = open && data.jobs.find((x) => x.id === open.job_id)
+  const clockIn = async (v) => { const at = new Date().toISOString(), g = await where(), args = { p_job: v.job_id, p_phase: v.phase, p_cost_code: v.cost_code_id || null, p_lat: g.lat ?? null, p_lng: g.lng ?? null }
+    const r = await sendOrQueue({ kind: 'rpc', name: 'clock_in', args: { ...args, p_at: at }, label: 'Clock in' }, () => rpc('clock_in', args)); toast(r.queued ? 'Clocked in. It sends when you have signal.' : 'Clocked in'); done() }
+  const clockOut = async () => { setBusy(true); const at = new Date().toISOString(), g = await where(), args = { p_note: note, p_lat: g.lat ?? null, p_lng: g.lng ?? null }
+    const ok = await act(toast, async () => { const r = await sendOrQueue({ kind: 'rpc', name: 'clock_out', args: { ...args, p_at: at }, label: 'Clock out' }, () => rpc('clock_out', args)); toast(r.queued ? 'Clocked out. It sends when you have signal.' : 'Clocked out') }); setBusy(false); if (ok) { setNote(''); done() } }
+  const ms = open ? Date.now() - new Date(open.clock_in).getTime() : 0, mins = Math.floor(ms / 60000)
   return (
     <>
-      {data.open ? <>
-        <div className="card stack gap-s"><div className="row between"><span className="small muted">Current job</span><span className="delta good">● Clocked in</span></div>
-          <strong className="clock-job">{j ? j.name : 'Job'}</strong><div className="small muted">{j ? [`J-${j.number}`, j.address, j.city].filter(Boolean).join(' · ') : ''}{` · ${PHASES[data.open.phase] || ''}`}</div>
-          {!big && <div className="row between"><span className="small muted">Since {clockTime(data.open.clock_in)}</span><strong className="pay-big">{Math.floor(mins / 60)}:{String(mins % 60).padStart(2, '0')}</strong></div>}</div>
-        {big && <div className="clock-face" role="timer" aria-label="Time on this job"><span className="small">Time on job</span><b>{hms(ms)}</b><span className="small">Started {new Date(data.open.clock_in).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>}
+      {open ? <>
+        <div className="card stack gap-s"><div className="row between"><span className="small muted">Current job</span><span className={`delta ${open.waiting ? 'warn' : 'good'}`}>● Clocked in{open.waiting ? ', waiting to send' : ''}</span></div>
+          <strong className="clock-job">{j ? j.name : 'Job'}</strong><div className="small muted">{j ? [`J-${j.number}`, j.address, j.city].filter(Boolean).join(' · ') : ''}{` · ${PHASES[open.phase] || ''}`}</div>
+          {!big && <div className="row between"><span className="small muted">Since {clockTime(open.clock_in)}</span><strong className="pay-big">{Math.floor(mins / 60)}:{String(mins % 60).padStart(2, '0')}</strong></div>}</div>
+        {big && <div className="clock-face" role="timer" aria-label="Time on this job"><span className="small">Time on job</span><b>{hms(ms)}</b><span className="small">Started {new Date(open.clock_in).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>}
         <div className="card stack gap-s"><Field label="Note" hint="optional"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What you worked on" /></Field>
           <button className="btn primary big" disabled={busy} onClick={clockOut}>Clock out</button></div></>
         : <div className="card clock-off"><span className="chip-ic blue" aria-hidden="true">{Icon.history}</span><div className="grow"><span className="small muted">Session</span><strong>Not clocked in</strong></div><button className="btn primary big" onClick={() => setDlg(true)}>Clock in</button></div>}
@@ -58,7 +64,7 @@ export function FieldHome() {
   const { data, loading, error, reload } = useLoad(async () => {
     const [items, jobs] = await Promise.all([q(db('schedule_items').select('*').gte('work_date', today).order('work_date').limit(40)), q(db('job_directory').select('id, number, name, address, city, status').order('number', { ascending: false }))])
     return { items, jobs }
-  }, [])
+  }, [], { cache: 'home' })
   if (loading || error) return <Loading error={error} />
   const job = Object.fromEntries(data.jobs.map((j) => [j.id, j])); const openJobs = data.jobs.filter((j) => !['closed', 'canceled'].includes(j.status))
   const mine = data.items.filter((i) => i.work_date === today); const later = data.items.filter((i) => i.work_date > today)
@@ -97,7 +103,7 @@ export function FieldTime() {
     const d = new Date(); d.setDate(d.getDate() - 62)
     const [entries, jobs] = await Promise.all([q(db('time_entries').select('*').gte('clock_in', d.toISOString()).order('clock_in', { ascending: false })), q(db('job_directory').select('id, number, name, city'))])
     return { entries, jobs }
-  }, [tick])
+  }, [tick], { cache: 'time' })
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
   const job = Object.fromEntries(data.jobs.map((j) => [j.id, j]))
@@ -138,7 +144,7 @@ export function FieldJob() {
     const [job, files, reports, requests] = await Promise.all([q(db('job_directory').select('*').eq('id', id).maybeSingle()), q(db('job_files').select('*').eq('job_id', id).order('created_at', { ascending: false })),
       q(db('daily_reports').select('*').eq('job_id', id).order('report_date', { ascending: false }).limit(10)), q(db('material_requests').select('*').eq('job_id', id).order('created_at', { ascending: false }).limit(10))])
     return { job, files, reports, requests }
-  }, [id])
+  }, [id], { cache: `job-${id}` })
   if (loading || error) return <Loading error={error} />
   const j = data.job
   if (!j) return <><BackLink to="/field">Today</BackLink><div className="empty"><h2>Job not found</h2></div></>
@@ -160,9 +166,9 @@ export function FieldJob() {
         {!others.length ? <p className="muted">Add progress photos here.</p> : <div className="photos">{others.map((f) => <button key={f.id} className="ph link-btn" style={{ textAlign: 'left' }} onClick={() => act(toast, () => openFile(f.path))}>{f.name}<span className="faint">{fmtDate(f.created_at)}</span></button>)}</div>}</div>
       {data.reports.length > 0 && <div className="card"><h2 style={{ marginBottom: 8 }}>My daily reports</h2>{data.reports.map((r) => <div key={r.id} style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}><strong>{fmtDate(r.report_date)}</strong><div style={{ whiteSpace: 'pre-wrap' }}>{r.work_done}</div>{r.issues && <div className="small warn">Issues: {r.issues}</div>}</div>)}</div>}
       {data.requests.length > 0 && <div className="card"><h2 style={{ marginBottom: 8 }}>My material requests</h2>{data.requests.map((r) => <div key={r.id} className="row between" style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}><div style={{ whiteSpace: 'pre-wrap' }}>{r.items}{r.needed_by && <div className="small muted">Needed {fmtDate(r.needed_by)}</div>}</div><Pill>{r.status}</Pill></div>)}</div>}
-      {dlg === 'report' && <FormModal title="Daily report" saveLabel="Send" onClose={() => setDlg(null)} onSave={async (v) => { await q(db('daily_reports').insert({ job_id: id, ...v })); toast('Report sent'); reload() }}
+      {dlg === 'report' && <FormModal title="Daily report" saveLabel="Send" onClose={() => setDlg(null)} onSave={async (v) => { const row = { job_id: id, ...v }, r = await sendOrQueue({ kind: 'insert', name: 'daily_reports', args: row, label: 'Daily report' }, () => q(db('daily_reports').insert(row))); toast(r.queued ? 'Saved. It sends when you have signal.' : 'Report sent'); reload() }}
         fields={[{ key: 'report_date', label: 'Day', type: 'date', required: true, default: todayISO() }, { key: 'work_done', label: 'Work done today', type: 'textarea', required: true, rows: 4 }, { key: 'issues', label: 'Problems or delays', type: 'textarea', rows: 2 }]} />}
-      {dlg === 'request' && <FormModal title="Material request" saveLabel="Send to the office" onClose={() => setDlg(null)} onSave={async (v) => { await q(db('material_requests').insert({ job_id: id, ...v })); toast('Request sent'); reload() }}
+      {dlg === 'request' && <FormModal title="Material request" saveLabel="Send to the office" onClose={() => setDlg(null)} onSave={async (v) => { const row = { job_id: id, ...v }, r = await sendOrQueue({ kind: 'insert', name: 'material_requests', args: row, label: 'Material request' }, () => q(db('material_requests').insert(row))); toast(r.queued ? 'Saved. It sends when you have signal.' : 'Request sent'); reload() }}
         fields={[{ key: 'items', label: 'What you need', type: 'textarea', required: true, rows: 4, placeholder: '2 ground rods, 20 ft #4 bare' }, { key: 'needed_by', label: 'Needed by', type: 'date' }]} />}
     </>
   )
@@ -170,7 +176,7 @@ export function FieldJob() {
 
 // Service calls assigned to this person: on the home screen, and one call worked from the phone.
 export function MyServiceCalls() {
-  const { data } = useLoad(() => rpc('service_list').catch(() => []), [])
+  const { data } = useLoad(() => rpc('service_list').catch((e) => { if (/No connection/.test(e.message)) throw e; return [] }), [], { cache: 'calls' })
   const open = (data || []).filter((c) => ['scheduled', 'in_progress'].includes(c.status))
   if (!open.length) return null
   return (
@@ -182,7 +188,7 @@ export function MyServiceCalls() {
 
 export function FieldService() {
   const { id } = useParams(); const toast = useToast(); const [tick, setTick] = useState(0), [busy, setBusy] = useState(false), [note, setNote] = useState(null)
-  const { data: c, loading, error } = useLoad(() => rpc('service_get', { p_id: id }), [id, tick])
+  const { data: c, loading, error } = useLoad(() => rpc('service_get', { p_id: id }), [id, tick], { cache: `call-${id}` })
   const [Lines, setLines] = useState(null)
   useEffect(() => { import('../Service').then((m) => setLines(() => m.CallLines)) }, [])
   if (loading && !c) return <Loading />
@@ -224,7 +230,7 @@ export function SafetyReport({ jobs, jobId }) {
       </div>
       {mine > 0 && <div className="small muted">Sent to the office. Thank you for reporting it.</div>}
       {open && Form && <FormModal title={open.toolbox_talk ? 'Toolbox talk' : 'Report a safety issue'} saveLabel="Send to the office" fields={Form({ kinds: open, jobs: jobs || [] }).filter((f) => open.toolbox_talk ? f.key !== 'severity' : true)} initial={{ job_id: jobId || '' }} onClose={() => setOpen(null)}
-        onSave={async (v) => { await q(db('site_records').insert({ ...v, severity: v.kind === 'incident' ? v.severity || '' : '' })); toast(open.toolbox_talk ? 'Toolbox talk logged' : 'Reported. The office has been told.'); setMine((n) => n + 1); setOpen(null) }} />}
+        onSave={async (v) => { const row = { ...v, severity: v.kind === 'incident' ? v.severity || '' : '' }, r = await sendOrQueue({ kind: 'insert', name: 'site_records', args: row, label: open.toolbox_talk ? 'Toolbox talk' : 'Safety report' }, () => q(db('site_records').insert(row))); toast(r.queued ? 'Saved. It sends when you have signal.' : open.toolbox_talk ? 'Toolbox talk logged' : 'Reported. The office has been told.'); setMine((n) => n + 1); setOpen(null) }} />}
     </section>
   )
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { admin, signInAs, supabase } from '../ui/fakeSupabase.js'
 
-const root = path.resolve('dist-visual'); const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+const root = path.resolve('dist-visual'); const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const files = new Map()          // uploads made during a visual run
 let queue = Promise.resolve()          // the fake client has one "current user"; run calls one at a time
 const replay = async ({ as, chain }) => {

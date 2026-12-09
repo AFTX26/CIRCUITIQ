@@ -13,6 +13,7 @@ import { ChangeOrdersAll, InspectionsAll } from './pages/Overviews'
 import { Renewals } from './pages/Renewals'
 import { Signatures } from './pages/Signatures'
 import { History } from './pages/History'
+import { OfflineBar } from './components/OfflineBar'
 import { Purchasing, PurchaseOrder } from './pages/Purchasing'
 import { Service, ServiceCall } from './pages/Service'
 import { Safety } from './pages/Safety'
@@ -158,6 +159,7 @@ function FieldApp() {
   const tabs = [['/field', 'Today', Icon.calendar], ['/field/time', 'Time', Icon.history]]
   return (
     <PortalShell tabs={tabs}>
+      <OfflineBar />
       <Suspense fallback={<Wait />}>
         <Routes>
           <Route path="/field" element={<FieldHome />} />

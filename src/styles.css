@@ -630,3 +630,6 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .hist-ch { margin: 0; display: grid; gap: 3px; font-size: 13.5px; } .hist-ch > div { display: grid; grid-template-columns: minmax(110px, 190px) 1fr; gap: 10px; } .hist-ch dt { color: var(--muted); } .hist-ch dd { margin: 0; overflow-wrap: anywhere; } .hist-ch s { color: var(--muted); }
 @media (max-width: 560px) { .hist-ch > div { grid-template-columns: 1fr; gap: 0; } }
 ul.plain.signers { margin: 0 0 10px; font-size: 14px; } ul.plain.signers li { padding: 6px 0; border-top: 1px solid var(--line); }
+
+/* Offline strip in the field app */
+.offbar { background: #FFF4DB; border: 1px solid #E7C873; color: #5C4300; border-radius: 10px; padding: 10px 12px; font-size: 14px; display: grid; gap: 6px; }
