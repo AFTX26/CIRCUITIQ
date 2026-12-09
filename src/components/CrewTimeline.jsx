@@ -28,7 +28,8 @@ export function CrewTimeline({ from, days, canEdit, side }) {
       q(db('job_directory').select('id, number, name, city, status').order('number', { ascending: false })),
       q(db('wo_links').select('before_id, after_id, lag_days')),
     ])
-    return { wos, crews, items, people, jobs, links }
+    const calls = await rpc('service_list').catch(() => [])   // service and warranty visits ride on the tech's row
+    return { wos, crews, items, people, jobs, links, calls: (calls || []).filter((c) => c.scheduled_for && c.assigned_to && ['scheduled', 'in_progress', 'done', 'invoiced'].includes(c.status)) }
   }, [from, days, tick])
   // on a narrow screen only a few days fit: start the view at today instead of at the week's Sunday
   useEffect(() => { const el = box.current, t = el?.querySelector('.sb-head .sb-day.today'), lab = el?.querySelector('.sb-lab'); if (el && t && lab && el.scrollWidth - el.clientWidth > 60) el.scrollLeft = Math.max(0, t.offsetLeft - lab.offsetWidth) }, [data, from, days])
@@ -39,7 +40,7 @@ export function CrewTimeline({ from, days, canEdit, side }) {
   const colorOf = (c, i) => (c.specialty ? PALETTE[kinds.indexOf(c.specialty) % PALETTE.length] : PALETTE[i % PALETTE.length])
   const person = Object.fromEntries(data.people.map((p) => [p.id, p.full_name || p.email])), job = Object.fromEntries(data.jobs.map((j) => [j.id, j]))
   const crewRows = data.crews.map((c, i) => ({ id: c.id, kind: 'crew', name: c.name, sub: [c.specialty, `${c.headcount} ${c.headcount === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · '), color: colorOf(c, i), headcount: c.headcount, specialty: c.specialty }))
-  const empIds = [...new Set([...data.people.filter((p) => p.role === 'employee').map((p) => p.id), ...data.items.map((i) => i.employee_id)])]
+  const empIds = [...new Set([...data.people.filter((p) => p.role === 'employee').map((p) => p.id), ...data.items.map((i) => i.employee_id), ...data.calls.map((c) => c.assigned_to)])]
   const empRows = empIds.map((id) => ({ id, kind: 'employee', name: person[id] || 'Employee', sub: 'In-house', color: '#16803C', headcount: 1 })).sort((a, b) => a.name.localeCompare(b.name))
   const rowName = Object.fromEntries([...crewRows, ...empRows].map((r) => [r.id, r.name]))
   const all = [
@@ -48,6 +49,8 @@ export function CrewTimeline({ from, days, canEdit, side }) {
       return { key: `w${w.id}`, kind: 'work_order', id: w.id, row: w.crew_id, rowName: rowName[w.crew_id], start, end, title: PHASE[w.phase], place: w.city || w.address, job_id: w.job_id, job: w.job_name, phase: w.phase, number: w.number, status: w.status, address: [w.address, w.city].filter(Boolean).join(', '),
         firm: !!w.scheduled_start, counts: LIVE.includes(w.status), movable: canEdit && ['accepted', 'scheduled'].includes(w.status), reassign: canEdit && ['sent', 'date_proposed', 'accepted', 'scheduled'].includes(w.status) } }).filter(Boolean),
     ...data.items.map((i) => ({ key: `s${i.id}`, kind: 'schedule', id: i.id, row: i.employee_id, rowName: rowName[i.employee_id], start: i.work_date, end: i.work_date, title: i.task || 'Scheduled work', place: job[i.job_id]?.city || '', job_id: i.job_id, job: job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : '', hours: i.hours_planned, status: i.done ? 'done' : 'scheduled', firm: true, counts: !i.done, series: i.series_id, movable: canEdit && !i.done })),
+    ...data.calls.map((c) => ({ key: `c${c.id}`, kind: 'service', id: c.id, raw: c, row: c.assigned_to, rowName: rowName[c.assigned_to], start: c.scheduled_for, end: c.scheduled_for, title: `SC-${c.number} ${c.kind === 'warranty' ? 'Warranty' : 'Service'}`, place: c.city || c.time_window, job_id: c.own_job ? null : c.job_id, job: c.own_job ? c.customer || c.contact_name || 'Service call' : c.job, number: c.number, status: c.status, problem: c.problem, window: c.time_window,
+      address: [c.address, c.city].filter(Boolean).join(', '), firm: true, counts: ['scheduled', 'in_progress'].includes(c.status), movable: canEdit && c.status === 'scheduled' })),
   ]
   const bad = conflicts(all, data.links), badKeys = new Set(bad.flatMap((c) => [c.a.key, c.b.key]))
   const inView = all.filter((b) => b.start <= to && b.end >= from)
@@ -73,6 +76,12 @@ export function CrewTimeline({ from, days, canEdit, side }) {
   const link = async (after, before, on) => { setBusy(true); if (await act(toast, () => (on ? rpc('wo_link_set', { p_after: after.id, p_before: before, p_lag: 0 }) : rpc('wo_link_remove', { p_after: after.id, p_before: before })), on ? 'Linked' : 'Link removed')) reload(); setBusy(false) }
   const move = async (b, start, crewId) => {
     if (busy) return
+    if (b.kind === 'service') {
+      if (!b.movable || (start === b.start && (!crewId || crewId === b.row))) return
+      const c = b.raw; setBusy(true)
+      if (await act(toast, () => rpc('service_save', { p: { id: c.id, kind: c.kind, urgent: c.urgent, problem: c.problem, address: c.address, city: c.city, contact_name: c.contact_name, contact_phone: c.contact_phone, time_window: c.time_window, scheduled_for: start, assigned_to: crewId || b.row } }), `SC-${b.number} moved to ${fmt(start, { weekday: 'short', month: 'short', day: 'numeric' })}${crewId && crewId !== b.row ? ` for ${rowName[crewId]}` : ''}. They are told.`)) reload()
+      setBusy(false); return
+    }
     if (b.kind === 'schedule') {
       if (!b.movable || (start === b.start && (!crewId || crewId === b.row))) return
       setBusy(true)
@@ -93,7 +102,7 @@ export function CrewTimeline({ from, days, canEdit, side }) {
     if (rest && !(await askConfirm({ title: 'Remove the rest of this run?', message: `${b.rowName} comes off ${b.job} from ${day(b.start)} on. Days already done stay.`, confirmLabel: 'Remove them' }))) return
     setBusy(true); try { const n = await rpc('schedule_remove', { p_item: b.id, p_rest: rest }); toast(`${n} scheduled day${n === 1 ? '' : 's'} removed`); setSel(null); reload() } catch (e) { toast(e.message, 'bad') } setBusy(false)
   }
-  const drop = (e, row, d) => { e.preventDefault(); setOver(null); const g = drag.current; drag.current = null; if (!g) return; const b = all.find((x) => x.key === g.key); if (!b || row.kind !== (b.kind === 'schedule' ? 'employee' : 'crew')) return; move(b, addDays(d, -g.grab), row.id) }
+  const drop = (e, row, d) => { e.preventDefault(); setOver(null); const g = drag.current; drag.current = null; if (!g) return; const b = all.find((x) => x.key === g.key); if (!b || row.kind !== (b.kind === 'work_order' ? 'crew' : 'employee')) return; move(b, addDays(d, -g.grab), row.id) }
 
   return (
     <div className={`stack gap-s sbx ${side ? 'side' : ''} ${side && picked ? 'has-detail' : ''}`}>
@@ -116,21 +125,21 @@ export function CrewTimeline({ from, days, canEdit, side }) {
             {dayList.map((d, i) => <div key={d} className={`sb-cell ${d === today ? 'today' : ''} ${[0, 6].includes(D(d).getDay()) ? 'off' : ''} ${over === `${r.id}|${d}` ? 'over' : ''}`} style={{ gridColumn: i + 2, gridRow: `1 / span ${L.count}` }}
               onDragOver={canEdit ? (e) => { e.preventDefault(); if (over !== `${r.id}|${d}`) setOver(`${r.id}|${d}`) } : undefined} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, r, d)} />)}
             {mine.map((b) => { const a = Math.max(0, daysBetween(from, b.start)), z = Math.min(days - 1, daysBetween(from, b.end)); return (
-              <button key={b.key} type="button" className={`sb-bar ${sel === b.key ? 'on' : ''} ${badKeys.has(b.key) ? 'bad' : ''} ${b.firm ? '' : 'soft'} ${b.counts ? '' : 'done'} ${b.start < from ? 'cut-l' : ''} ${b.end > to ? 'cut-r' : ''}`}
+              <button key={b.key} type="button" className={`sb-bar ${b.kind === 'service' ? 'svc' : ''} ${sel === b.key ? 'on' : ''} ${badKeys.has(b.key) ? 'bad' : ''} ${b.firm ? '' : 'soft'} ${b.counts ? '' : 'done'} ${b.start < from ? 'cut-l' : ''} ${b.end > to ? 'cut-r' : ''}`}
                 style={{ gridColumn: `${a + 2} / ${z + 3}`, gridRow: L.of.get(b.key) + 1 }} draggable={!!(b.movable || b.reassign)} aria-pressed={sel === b.key}
                 onDragStart={(e) => { const w = e.currentTarget.getBoundingClientRect(); const n = z - a + 1; drag.current = { key: b.key, grab: Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - w.left) / w.width) * n))) + (a - daysBetween(from, b.start)) }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', b.key) } catch { /* some browsers */ } }}
                 onClick={() => setSel(sel === b.key ? null : b.key)} title={`${label(b)} · ${b.job} · ${span(b)}`}>
-                <b>{b.kind === 'work_order' && data.links.some((l) => l.after_id === b.id) ? '↳ ' : ''}{b.title}</b><span>{[b.place, `${daysBetween(b.start, b.end) + 1}d`].filter(Boolean).join(' · ')}</span></button>) })}
+                <b>{b.kind === 'work_order' && data.links.some((l) => l.after_id === b.id) ? '↳ ' : ''}{b.title}</b><span>{b.kind === 'service' ? [b.job, b.window].filter(Boolean).join(' · ') : [b.place, `${daysBetween(b.start, b.end) + 1}d`].filter(Boolean).join(' · ')}</span></button>) })}
           </div>) })}
         {rows.length > 0 && <div className="sb-row sb-man"><div className="sb-lab"><b>Manpower</b><span>people booked of {total}</span></div>
           {dayList.map((d) => { const n = booked(d), p = total ? Math.min(100, Math.round((n / total) * 100)) : 0; return <div key={d} className={`sb-cell ${[0, 6].includes(D(d).getDay()) ? 'off' : ''}`} title={`${n} of ${total} people booked, ${total - n} free`}><b>{n}</b><span className="small muted"> / {total}</span><div className="sb-meter"><i style={{ width: `${p}%` }} className={p >= 100 ? 'full' : p >= 80 ? 'high' : ''} /></div><span className="small faint">{total - n} free</span></div> })}</div>}
       </div>
       {kinds.length > 0 && <div className="cal-legend">{kinds.map((k) => <span key={k}><i style={{ background: PALETTE[kinds.indexOf(k) % PALETTE.length], borderRadius: 3 }} />{k}</span>)}<span><i style={{ background: 'transparent', border: '1.5px dashed var(--muted)', borderRadius: 3 }} />date not confirmed yet</span></div>}
       {picked && <div className="card sb-detail" style={{ '--c': [...crewRows, ...empRows].find((r) => r.id === picked.row)?.color }}>
-        <div className="row between" style={{ gap: 8 }}><span className="small muted sb-kicker">{picked.kind === 'work_order' ? `Work order #${picked.number}` : 'In-house scheduled day'}</span>{picked.kind === 'work_order' ? <Pill color={WO_STATUS[picked.status]?.[1]}>{WO_STATUS[picked.status]?.[0] || picked.status}</Pill> : <Pill>{picked.status === 'done' ? 'Done' : 'Scheduled'}</Pill>}</div>
-        <h3 style={{ margin: 0 }}>{picked.title}</h3>
-        <dl className="kv"><dt>Project</dt><dd>{picked.job_id ? <Link to={`/jobs/${picked.job_id}`}>{picked.job}</Link> : picked.job}</dd><dt>Assigned {picked.kind === 'work_order' ? 'crew' : 'to'}</dt><dd>{picked.rowName}</dd>
-          <dt>Dates</dt><dd>{span(picked)} · {daysBetween(picked.start, picked.end) + 1} day{picked.end === picked.start ? '' : 's'}{!picked.firm && ' · not confirmed yet'}</dd>{picked.address && <><dt>Address</dt><dd>{picked.address}</dd></>}</dl>
+        <div className="row between" style={{ gap: 8 }}><span className="small muted sb-kicker">{picked.kind === 'work_order' ? `Work order #${picked.number}` : picked.kind === 'service' ? `${picked.raw.kind === 'warranty' ? 'Warranty' : 'Service'} call SC-${picked.number}${picked.raw.urgent ? ' · urgent' : ''}` : 'In-house scheduled day'}</span>{picked.kind === 'work_order' ? <Pill color={WO_STATUS[picked.status]?.[1]}>{WO_STATUS[picked.status]?.[0] || picked.status}</Pill> : picked.kind === 'service' ? <Pill>{{ scheduled: 'Scheduled', in_progress: 'In progress', done: 'Done, to bill', invoiced: 'Closed' }[picked.status]}</Pill> : <Pill>{picked.status === 'done' ? 'Done' : 'Scheduled'}</Pill>}</div>
+        <h3 style={{ margin: 0 }}>{picked.kind === 'service' ? picked.problem : picked.title}</h3>
+        <dl className="kv"><dt>{picked.kind === 'service' && !picked.job_id ? 'Customer' : 'Project'}</dt><dd>{picked.job_id ? <Link to={`/jobs/${picked.job_id}`}>{picked.job}</Link> : picked.job}</dd><dt>Assigned {picked.kind === 'work_order' ? 'crew' : 'to'}</dt><dd>{picked.rowName}</dd>
+          <dt>Dates</dt><dd>{span(picked)} · {daysBetween(picked.start, picked.end) + 1} day{picked.end === picked.start ? '' : 's'}{!picked.firm && ' · not confirmed yet'}{picked.window ? ` · ${picked.window}` : ''}</dd>{picked.address && <><dt>Address</dt><dd>{picked.address}</dd></>}</dl>
         {picked.kind === 'work_order' && (() => { const wo = Object.fromEntries(all.filter((x) => x.kind === 'work_order').map((x) => [x.id, x])), pre = data.links.filter((l) => l.after_id === picked.id), post = data.links.filter((l) => l.before_id === picked.id)
           const name = (id) => (wo[id] ? `WO-${wo[id].number} ${wo[id].title} · ${wo[id].job} (${span(wo[id])})` : 'a work order with no date')
           const can = all.filter((x) => x.kind === 'work_order' && x.id !== picked.id && !pre.some((l) => l.before_id === x.id)).sort((x, y) => (x.job_id === picked.job_id ? 0 : 1) - (y.job_id === picked.job_id ? 0 : 1) || x.start.localeCompare(y.start))
@@ -141,7 +150,7 @@ export function CrewTimeline({ from, days, canEdit, side }) {
           </div> })()}
         {badKeys.has(picked.key) && <p className="small bad" style={{ margin: 0 }}>This one is in a scheduling conflict (listed above).</p>}
         <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {picked.kind === 'work_order' && <Link className="btn small primary" to={`/work-orders/${picked.id}`}>Open the work order</Link>}
+          {picked.kind === 'work_order' && <Link className="btn small primary" to={`/work-orders/${picked.id}`}>Open the work order</Link>}{picked.kind === 'service' && <Link className="btn small primary" to={`/service/${picked.id}`}>Open the service call</Link>}
           {picked.movable && <><button className="btn small" disabled={busy} onClick={() => move(picked, addDays(picked.start, -1))}>‹ A day earlier</button><button className="btn small" disabled={busy} onClick={() => move(picked, addDays(picked.start, 1))}>A day later ›</button>
             <label className="row small" style={{ gap: 6 }}>Start <input className="input" style={{ width: 160 }} type="date" value={picked.start} onChange={(e) => e.target.value && move(picked, e.target.value)} /></label></>}
           {picked.kind === 'schedule' && canEdit && <><button className="btn small ghost" disabled={busy} onClick={() => remove(picked, false)}>Remove this day</button>{picked.series && <button className="btn small ghost" disabled={busy} onClick={() => remove(picked, true)}>Remove this and the rest of the run</button>}</>}

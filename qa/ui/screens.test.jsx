@@ -743,6 +743,20 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     fireEvent.change(v.container.querySelector('select[aria-label="Period"]'), { target: { value: 'last' } }); await shows(v, 'January 1 to December 31'); await waitFor(() => expect(v.container.querySelectorAll('.finchart rect.rev').length).toBe(12)); v.done()
     await see('pm', '/financials', ['Job profitability', 'Aging receivables']); await see('sched', '/financials', ['Not available'])
   })
+  it('Master Schedule: service calls sit on the tech’s row, move by a day, and unscheduled ones are listed at the side', async () => {
+    const day = new Date().toLocaleDateString('en-CA')
+    await admin(`insert into service_calls (company_id, number, kind, status, job_id, own_job, problem, city, scheduled_for, time_window, assigned_to, created_name)
+      select j.company_id, n, 'service', case when n = 9001 then 'scheduled' else 'new' end, j.id, false, case when n = 9001 then 'Porch light flickers' else 'Dead outlet in the garage' end, 'Celina', case when n = 9001 then $1::date end, '8 to 10 am', case when n = 9001 then $2::uuid end, 'Test'
+      from jobs j, (values (9001), (9002)) x(n) where j.id = $3`, [day, U.emp.id, ID.job])
+    try {
+      const v = await open('sched', '/schedule'); await v.check(['Master Schedule', 'SC-9002 Service call', 'Dead outlet in the garage', 'No date or person'])
+      const bar = await waitFor(() => { const b = [...v.container.querySelectorAll('.sb-bar.svc')].find((x) => x.textContent.includes('SC-9001 Service')); if (!b) throw new Error('no service bar'); return b })
+      fireEvent.click(bar); await shows(v, 'Open the service call'); await v.check(['Service call SC-9001', 'Porch light flickers', '8 to 10 am'], ['double-booked'])
+      click(v.container, 'A day later'); await shows(v, 'SC-9001 moved to')
+      const [c] = await admin("select (scheduled_for - $1::date) d, status, problem, time_window from service_calls where number = 9001", [day])
+      expect(c).toEqual({ d: 1, status: 'scheduled', problem: 'Porch light flickers', time_window: '8 to 10 am' }); v.done()
+    } finally { await admin("delete from notifications where link like '/field/service/%' and title like 'Service call SC-900%'; delete from service_calls where number in (9001, 9002)") }
+  })
   it('Master Schedule: the week by crew, booked days, unassigned work at the side, and the detail panel', async () => {
     const v = await open('owner', '/schedule'); await v.check(['Master Schedule', 'Unassigned work', 'Assign work', 'Assigned crew', 'Manpower', 'Today', 'Week', 'Day'])
     await waitFor(() => expect(v.container.querySelectorAll('.sb-head .sb-day').length).toBe(7)); expect(v.container.querySelector('.sb-load').textContent).toMatch(/Booked \d of 5 days/)

@@ -26,6 +26,7 @@ export function conflicts(bars, links = []) {
   for (const list of Object.values(byRow)) {
     list.sort((x, y) => x.start.localeCompare(y.start))
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].start <= list[i].end; j++) {
+      if (list[i].kind === 'service' || list[j].kind === 'service') continue   // a service call is a visit, not a whole day
       if (list[i].kind === 'schedule' && list[j].kind === 'schedule' && Number(list[i].hours || 0) + Number(list[j].hours || 0) <= 10) continue
       out.push({ type: 'double', row: list[i].row, who: list[i].rowName, a: list[i], b: list[j], from: list[j].start, to: list[i].end < list[j].end ? list[i].end : list[j].end })
     }

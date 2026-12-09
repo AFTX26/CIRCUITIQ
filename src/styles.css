@@ -623,3 +623,4 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 /* Builder page */
 .life.portal-life { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 0 2px; } ul.plain { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; } .doc section.card h3 { margin: 6px 0 2px; font-size: 14px; }
 @media (max-width: 560px) { .life.portal-life { gap: 0 4px; } .life.portal-life .life-step b { font-size: 11px; overflow-wrap: normal; word-break: normal; hyphens: none; } }
+.sb-bar.svc { background: color-mix(in srgb, #B45309 14%, var(--surface)); border-color: #B45309; } .sb-bar.svc b { color: #92400E; }
