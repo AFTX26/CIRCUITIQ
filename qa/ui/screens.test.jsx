@@ -917,6 +917,7 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       v = await open('emp', `/field/service/${c.id}`); await v.check(['Porch light is dead', 'Start this call', 'Work and price', 'Clock in to'])
       click(v.container, 'Start this call'); await shows(v, 'Mark done')
       fireEvent.change(v.container.querySelector('select[aria-label="Add from the price book"]'), { target: { value: pi.id } }); await shows(v, '$95.00'); expect(v.container.querySelector('[aria-label="Line 1 price"]')).toBeNull()   // a tech can't set prices
+      await waitFor(() => expect(v.container.querySelector('[aria-label="Line 1 quantity"]')).toBeTruthy())
       typeIn(v.container, '[aria-label="Line 1 quantity"]', '2'); click(v.container, 'Save the work'); await shows(v, '$190.00')
       click(v.container, 'Mark done'); await waitFor(() => expect(v.container.querySelector('textarea')).toBeTruthy()); typeIn(v.container, 'textarea', 'Replaced two receptacles feeding the porch.'); click(v.container, 'Send to the office')
       await shows(v, 'Done. Replaced two receptacles'); v.done()
@@ -1121,5 +1122,23 @@ describe('builder page', () => {
     await see(null, `/portal/${token}`, ['This link isn’t valid'], ['Lot 14'])
     await see('emp', `/customers/${cust}`, [], ['Builder page'])
     await admin("delete from portal_links; delete from outbox where to_addr = 'super@bluebonnet.test'")
+  })
+})
+
+describe('out for signature', () => {
+  it('lists what is waiting, sends a reminder, and the owner sets the automatic reminder', async () => {
+    const [{ token }] = await admin("insert into sign_links (company_id, kind, ref_id, snapshot, sent_to_email, send_count, last_sent_at) select company_id, 'proposal', gen_random_uuid(), snapshot || '{\"title\":\"Lot 77 Tracking Test\"}', 'bo@builder.test', 1, now() - interval '2 days' from sign_links where token = $1 returning token", [ID.token])
+    try {
+      const v = await open('owner', '/signatures'); await v.check(['Out for signature', 'Waiting on you', 'Opened, not signed', 'Waiting on customers', 'reminded by itself after 3 days', 'Sent, not opened', '2 days ago', 'bo@builder.test', 'Lot 77 Tracking Test'])
+      const row = [...v.container.querySelectorAll('tbody tr')].find((r) => r.textContent.includes('bo@builder.test'))
+      fireEvent.click([...row.querySelectorAll('button')].find((b) => b.textContent === 'Send a reminder'))
+      await waitFor(() => expect(row.isConnected ? v.container.textContent : '').toContain('2 times'), { timeout: 8000 })
+      const [o] = await admin("select subject from outbox where link = $1 order by created_at desc limit 1", ['/sign/' + token]); expect(o.subject).toMatch(/^Reminder: Proposal to review and sign/)
+      fireEvent.change(v.container.querySelector('select[aria-label="Automatic reminder"]'), { target: { value: '0' } })
+      await waitFor(() => expect(v.container.textContent).toContain('Automatic reminders are off'), { timeout: 8000 })
+      fireEvent.click([...v.container.querySelectorAll('.seg button')].find((b) => b.textContent.startsWith('Closed')))
+      await waitFor(() => expect(v.container.textContent).toMatch(/Signed|Nothing closed lately/)); v.done()
+      await see('acct', '/signatures', ['Out for signature'], ['Send a reminder', 'Remind after']); await see('sched', '/signatures', ['Not available'])
+    } finally { await admin("update companies set sign_reminder_days = 3"); await admin("delete from sign_links where token = $1", [token]); await admin("delete from outbox where link = $1", ['/sign/' + token]); await admin("delete from activity where action in ('sign_reminder_sent', 'sign_link_sent') and entity = 'sign_link' and entity_id not in (select ref_id from sign_links)") }
   })
 })
