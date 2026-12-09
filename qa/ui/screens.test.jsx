@@ -1312,3 +1312,34 @@ describe('automations', () => {
     } finally { await admin('delete from automations'); await admin("delete from notifications where title like '%bill the rough-in'"); await admin('update jobs set status = $2 where id = $1', [ID.job, j.status]); await admin('delete from change_log') }
   })
 })
+
+describe('selection studio', () => {
+  it('the office offers options, the customer picks them, and they land on a change order to sign', async () => {
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true })
+    const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+    const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    const [pi] = await admin(`insert into price_items (company_id, name, category, price, selectable, blurb) values ('${o.company_id}', 'Add a recessed can', 'Lighting', 145, true, 'One 6 inch LED can.') returning id`)
+    try {
+      let v = await open('pm', `/jobs/${ID.job}?tab=changes`); await v.check(['Selection studio'])
+      fireEvent.click([...v.container.querySelectorAll('button')].find((b) => b.textContent.includes('Offer options to the customer')))
+      const d = await dialog(); await waitFor(() => expect(d.textContent).toContain('Add a recessed can')); expect(d.textContent).toContain('1 chosen')
+      fireEvent.click([...d.querySelectorAll('button')].find((b) => b.textContent === 'Make the customer’s page'))
+      const input = await waitFor(() => { const i = v.container.querySelector('input[aria-label="Selection link"]'); if (!i) throw new Error('no link'); return i }, { timeout: 8000 })
+      const token = input.value.split('/select/')[1]; await v.check(['Waiting on the customer', 'not opened yet']); v.done(); cleanup()
+      const c = await open(null, `/select/${token}`); await c.check(['Acme Electric', 'Options and upgrades', 'Lighting', 'Add a recessed can', 'One 6 inch LED can.', '$145.00 each', 'Nothing chosen yet'])
+      const more = c.container.querySelector('button[aria-label="One more Add a recessed can"]'); fireEvent.click(more); fireEvent.click(more); fireEvent.click(more)
+      await shows(c, '$435.00'); fireEvent.change(c.container.querySelector('input[aria-label="Where: Add a recessed can"]'), { target: { value: 'Game room' } })
+      fireEvent.change([...c.container.querySelectorAll('label')].find((l) => l.textContent.startsWith('Your full name')).querySelector('input'), { target: { value: 'Bo Builder' } })
+      fireEvent.click([...c.container.querySelectorAll('button')].find((b) => b.textContent === 'Continue to review and sign'))
+      await shows(c, 'Accept and sign'); await c.check(['Change order', 'Options and upgrades', 'Add a recessed can', 'Game room', '$435.00']); c.done(); cleanup()
+      const [co] = await admin(`select status, amount from change_orders where job_id = '${ID.job}' and title = 'Options and upgrades'`); expect(co).toEqual({ status: 'sent', amount: 435 })
+      v = await open('pm', `/jobs/${ID.job}?tab=changes`); await v.check(['Sent in', 'Bo Builder chose 3 × Add a recessed can', 'waiting for their signature']); v.done(); cleanup()
+      await see(null, `/select/${token}`, ['These selections were sent in by', 'Review and sign the change order'], ['Continue to review and sign'])
+      await see(null, '/select/nope', ['This link isn’t valid'])
+    } finally {
+      await admin(`begin; select set_config('app.co_decide', '1', true); delete from sign_links where ref_id in (select id from change_orders where job_id = '${ID.job}' and title = 'Options and upgrades'); alter table change_orders disable trigger user; delete from change_orders where job_id = '${ID.job}' and title = 'Options and upgrades'; alter table change_orders enable trigger user; commit`)
+      await admin('delete from selections'); await admin(`delete from price_items where id = '${pi.id}'`); await admin("delete from notifications where title like 'Bo Builder chose%'"); await admin('delete from change_log')
+    }
+  })
+})

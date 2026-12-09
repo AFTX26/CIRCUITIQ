@@ -1,5 +1,6 @@
 // One job. What shows depends on the role: the scheduler works readiness, work orders, permits and inspections;
 // money (contract, costs, billing) shows only to the roles that may see it.
+import { JobSelections } from './Select'
 import { SendLink } from '../components/SendLink'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -60,6 +61,7 @@ export function JobDetail() {
       {tab === 'permits' && <Permits j={j} wos={data.wos} />}
       {tab === 'walk' && <Walkthrough jobId={j.id} />}
       {tab === 'materials' && <MaterialSheet jobId={j.id} />}
+      {tab === 'changes' && <JobSelections j={j} can={s.is('owner', 'pm', 'estimator')} onChange={bump} />}
       {tab === 'changes' && <ChangeOrders j={j} reload={bump} />}
       {tab === 'billing' && <JobBilling j={j} />}
       {tab === 'files' && <Files j={j} />}

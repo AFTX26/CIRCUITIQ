@@ -46,6 +46,7 @@ const Inventory = P(() => import('./pages/Inventory'), 'Inventory')
 const Locations = P(() => import('./pages/Locations'), 'Locations')
 const Messages = P(() => import('./pages/Messages'), 'Messages')
 const Portal = P(() => import('./pages/Portal'), 'Portal')
+const Select = P(() => import('./pages/Select'), 'Select')
 const CrewHome = P(() => import('./pages/crew/CrewPortal'), 'CrewHome')
 const CrewWorkOrder = P(() => import('./pages/crew/CrewWorkOrder'), 'CrewWorkOrder')
 const CrewPay = P(() => import('./pages/crew/CrewPortal'), 'CrewPay')
@@ -67,6 +68,7 @@ export default function App() {
       <Routes>
         <Route path="/sign/:token" element={<Sign />} />
         <Route path="/portal/:token" element={<Portal />} />
+        <Route path="/select/:token" element={<Select />} />
         <Route path="/reset" element={<ResetPassword />} />
         <Route path="*" element={<Gate />} />
       </Routes>
