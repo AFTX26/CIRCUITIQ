@@ -33,6 +33,7 @@ const NAV = [
   ['/renewals', 'Licenses and permits', Icon.file, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/crews', 'Crews', Icon.users, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/time', 'Employees', Icon.history, ['owner', 'pm', 'scheduler', 'accounting']],
+  ['/locations', 'Who’s where', Icon.users, ['owner', 'pm', 'scheduler']],
   ['sect', 'Money'],
   ['/payables', 'Crew pay', Icon.fees, ['owner', 'pm', 'accounting']],
   ['/billing', 'Billing', Icon.receipt, ['owner', 'pm', 'accounting']],

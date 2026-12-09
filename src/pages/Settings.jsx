@@ -30,6 +30,7 @@ const COMPANY = [
   { key: 'default_labor_rate', label: 'Estimate default: labor rate per hour', type: 'money' }, { key: 'default_burden_pct', label: 'Estimate default: labor burden %', type: 'number' }, { key: 'default_overhead_pct', label: 'Estimate default: overhead %', type: 'number' },
   { key: 'default_profit_pct', label: 'Estimate default: profit %', type: 'number' }, { key: 'default_tax_pct', label: 'Estimate default: sales tax on material %', type: 'number' },
   { key: 'proposal_terms', label: 'Terms printed on every proposal', type: 'textarea', rows: 6 },
+  { key: 'share_locations', label: 'Show clocked-in employees on a map', type: 'checkbox', span2: true, hint: 'their phone shares its position while they are clocked in; they are told' },
 ]
 const CREWPAY = [
   { key: 'sqft_definition', label: 'What counts as square feet under roof', type: 'textarea', rows: 2, hint: 'shown on estimates and jobs' },

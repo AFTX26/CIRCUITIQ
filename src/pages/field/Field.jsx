@@ -13,7 +13,7 @@ import { dayISO, fmtDate, todayISO } from '../../lib/format'
 
 const where = () => new Promise((res) => {
   if (!navigator.geolocation) { res({}); return }
-  navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => res({}), { timeout: 6000, maximumAge: 60000 })
+  navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => res({}), { timeout: 6000, maximumAge: 60000 })
 })
 const clockTime = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
@@ -23,7 +23,7 @@ const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good mor
 
 // The time clock itself, used on Today (compact) and on the Time tab (with the large running clock).
 function ClockCard({ big, onChange }) {
-  const toast = useToast(); const today = todayISO(); const out = useOutbox()
+  const toast = useToast(); const today = todayISO(); const out = useOutbox(); const s = useSession()
   const [dlg, setDlg] = useState(false); const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [, setNow] = useState(0)
   const { data, reload } = useLoad(async () => {
     const [open, items, jobs, codes] = await Promise.all([q(db('time_entries').select('*').is('clock_out', null).maybeSingle()), q(db('schedule_items').select('job_id, cost_code_id').eq('work_date', today).limit(1)),
@@ -31,6 +31,13 @@ function ClockCard({ big, onChange }) {
     return { open, items, jobs, codes }
   }, [], { cache: 'clock' })
   useEffect(() => { if (out.sent) reload() }, [out.sent]) // eslint-disable-line react-hooks/exhaustive-deps
+  // while clocked in, and only if the owner turned it on, tell the office where this phone is every few minutes
+  const sharing = Boolean(s.company?.share_locations && data?.open)
+  useEffect(() => {
+    if (!sharing) return undefined
+    const ping = async () => { const g = await where(); if (g.lat != null) rpc('location_ping', { p_lat: g.lat, p_lng: g.lng, p_accuracy: g.acc ?? null }).catch(() => {}) }
+    ping(); const t = setInterval(ping, 180000); return () => clearInterval(t)
+  }, [sharing])
   useEffect(() => { const t = setInterval(() => setNow((n) => n + 1), big ? 1000 : 30000); return () => clearInterval(t) }, [big])
   if (!data) return <div className="card"><p className="muted" style={{ margin: 0 }}>Loading the clock…</p></div>
   const done = () => { reload(); onChange?.() }
@@ -50,7 +57,8 @@ function ClockCard({ big, onChange }) {
           {!big && <div className="row between"><span className="small muted">Since {clockTime(open.clock_in)}</span><strong className="pay-big">{Math.floor(mins / 60)}:{String(mins % 60).padStart(2, '0')}</strong></div>}</div>
         {big && <div className="clock-face" role="timer" aria-label="Time on this job"><span className="small">Time on job</span><b>{hms(ms)}</b><span className="small">Started {new Date(open.clock_in).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>}
         <div className="card stack gap-s"><Field label="Note" hint="optional"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What you worked on" /></Field>
-          <button className="btn primary big" disabled={busy} onClick={clockOut}>Clock out</button></div></>
+          <button className="btn primary big" disabled={busy} onClick={clockOut}>Clock out</button>
+          {s.company?.share_locations && <p className="small muted" style={{ margin: 0 }}>Your location is shared with the office while you are clocked in and this app is open. It stops when you clock out.</p>}</div></>
         : <div className="card clock-off"><span className="chip-ic blue" aria-hidden="true">{Icon.history}</span><div className="grow"><span className="small muted">Session</span><strong>Not clocked in</strong></div><button className="btn primary big" onClick={() => setDlg(true)}>Clock in</button></div>}
       {dlg && <FormModal title="Clock in" saveLabel="Clock in" onClose={() => setDlg(false)} onSave={clockIn} initial={{ job_id: data.items[0]?.job_id, cost_code_id: data.items[0]?.cost_code_id }}
         fields={[{ key: 'job_id', label: 'Job', type: 'select', required: true, options: data.jobs.filter((x) => !['closed', 'canceled'].includes(x.status)).map((x) => [x.id, `J-${x.number} ${x.name}`]), span2: true }, { key: 'phase', label: 'Phase', type: 'select', required: true, options: PHASES, default: 'rough' }, { key: 'cost_code_id', label: 'Cost code', type: 'select', options: data.codes.map((c) => [c.id, `${c.code} ${c.name}`]) }]}>

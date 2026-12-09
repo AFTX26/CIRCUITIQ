@@ -1256,3 +1256,20 @@ describe('inventory', () => {
     } finally { await admin(`delete from stock_moves where material_id = '${m.id}'`); await admin(`delete from job_costs where vendor = 'From stock'`); await admin(`delete from materials where id = '${m.id}'`); await admin("delete from stock_locations"); await admin('delete from change_log') }
   })
 })
+
+describe('who’s where', () => {
+  it('the office sees who is clocked in and where; the employee is told when sharing is on', async () => {
+    await admin('delete from time_entries where employee_id = $1', [U.emp.id])
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    await admin("insert into time_entries (company_id, employee_id, job_id, phase, clock_in, lat_in, lng_in) values ($1, $2, $3, 'rough', now() - interval '2 hours', 33.2, -96.7)", [o.company_id, U.emp.id, ID.job])
+    try {
+      await see('pm', '/locations', ['Who’s where', 'Live positions are off', 'Where they clocked in', 'Open in Maps', 'J-'])
+      await see('emp', '/field', ['Clocked in'], ['Your location is shared'])
+      await admin('update companies set share_locations = true where id = $1', [o.company_id])
+      await admin("insert into user_locations (user_id, company_id, lat, lng, accuracy_m) values ($1, $2, 33.25, -96.75, 9)", [U.emp.id, o.company_id])
+      await see('pm', '/locations', ['Live', 'just now', 'within 9 m'], ['Live positions are off'])
+      await see('emp', '/field', ['Your location is shared with the office while you are clocked in'])
+      await see('acct', '/locations', ['Not available'])
+    } finally { await admin('update companies set share_locations = false where id = $1', [o.company_id]); await admin('delete from time_entries where employee_id = $1', [U.emp.id]); await admin('delete from change_log') }
+  })
+})

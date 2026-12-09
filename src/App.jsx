@@ -43,6 +43,7 @@ const Time = P(() => import('./pages/Time'), 'Time')
 const Settings = P(() => import('./pages/Settings'), 'Settings')
 const Sign = P(() => import('./pages/Sign'), 'Sign')
 const Inventory = P(() => import('./pages/Inventory'), 'Inventory')
+const Locations = P(() => import('./pages/Locations'), 'Locations')
 const Portal = P(() => import('./pages/Portal'), 'Portal')
 const CrewHome = P(() => import('./pages/crew/CrewPortal'), 'CrewHome')
 const CrewWorkOrder = P(() => import('./pages/crew/CrewWorkOrder'), 'CrewWorkOrder')
@@ -119,6 +120,7 @@ function OfficeApp() {
           <Route path="/purchasing/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={PurchaseOrder} /></Only>} />
           <Route path="/signatures" element={<Only roles={['owner', 'pm', 'estimator', 'accounting']}><Signatures /></Only>} />
           <Route path="/inventory" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Inventory /></Only>} />
+          <Route path="/locations" element={<Only roles={['owner', 'pm', 'scheduler']}><Locations /></Only>} />
           <Route path="/history" element={<Only roles={['owner', 'accounting']}><History /></Only>} />
           <Route path="/renewals" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Renewals /></Only>} />
           <Route path="/schedule" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><MasterSchedule /></Only>} />
