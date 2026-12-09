@@ -1233,3 +1233,26 @@ describe('one login, several companies', () => {
     }
   })
 })
+
+describe('inventory', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); expect(b.disabled, `"${label}" is enabled`).toBe(false); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  const shows = (v, text) => waitFor(() => expect(v.container.textContent).toContain(text), { timeout: 8000 })
+  const type = (d, label, value) => { const f = [...d.querySelectorAll('label')].find((l) => l.textContent.startsWith(label)); expect(f, label).toBeTruthy(); fireEvent.change(f.querySelector('input, select'), { target: { value } }) }
+  it('stock is received, issued to a job (which costs the job), and a low item goes on the reorder list', async () => {
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    const [m] = await admin(`insert into materials (company_id, name, unit, cost, reorder_point, reorder_qty) values ('${o.company_id}', 'Test wire 12/2', 'roll', 90, 3, 10) returning id`)
+    try {
+      const v = await open('sched', '/inventory'); await v.check(['Inventory', 'Stock value', 'To reorder', 'Test wire 12/2', 'Low'])
+      const row = () => [...v.container.querySelectorAll('tbody tr')].find((r) => r.textContent.includes('Test wire 12/2'))
+      click(row(), 'Receive'); let d = await dialog(); type(d, 'Quantity', '10'); click(d, 'Record it')
+      await waitFor(() => expect(row().textContent).toContain('Shop 10'), { timeout: 8000 }); expect(row().textContent).not.toContain('Low'); await shows(v, '$900.00')
+      click(row(), 'Issue'); d = await dialog(); type(d, 'Job', ID.job); type(d, 'Quantity', '8'); click(d, 'Record it')
+      await waitFor(() => expect(row().textContent).toContain('Shop 2'), { timeout: 8000 }); expect(row().textContent).toContain('Low')
+      const [c] = await admin(`select amount, description from job_costs where job_id = '${ID.job}' and vendor = 'From stock'`); expect(c).toEqual({ amount: 720, description: '8 roll Test wire 12/2' })
+      fireEvent.click([...v.container.querySelectorAll('[role=tab], .tabs button')].find((b) => b.textContent.startsWith('Reorder'))); await shows(v, 'Start a purchase order for these'); await v.check(['Test wire 12/2'])
+      fireEvent.click([...v.container.querySelectorAll('[role=tab], .tabs button')].find((b) => b.textContent === 'Activity')); await shows(v, 'Issued to a job'); await v.check(['Received', '+10', '-8']); v.done()
+      await see('acct', '/inventory', ['Test wire 12/2'], ['Receive stock']); await see('est', '/inventory', ['Not available'])
+    } finally { await admin(`delete from stock_moves where material_id = '${m.id}'`); await admin(`delete from job_costs where vendor = 'From stock'`); await admin(`delete from materials where id = '${m.id}'`); await admin("delete from stock_locations"); await admin('delete from change_log') }
+  })
+})
