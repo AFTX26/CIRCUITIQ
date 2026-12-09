@@ -39,6 +39,7 @@ const PayApp = P(() => import('./pages/PayApp'), 'PayApp')
 const Time = P(() => import('./pages/Time'), 'Time')
 const Settings = P(() => import('./pages/Settings'), 'Settings')
 const Sign = P(() => import('./pages/Sign'), 'Sign')
+const Portal = P(() => import('./pages/Portal'), 'Portal')
 const CrewHome = P(() => import('./pages/crew/CrewPortal'), 'CrewHome')
 const CrewWorkOrder = P(() => import('./pages/crew/CrewWorkOrder'), 'CrewWorkOrder')
 const CrewPay = P(() => import('./pages/crew/CrewPortal'), 'CrewPay')
@@ -59,6 +60,7 @@ export default function App() {
     <Suspense fallback={<Wait />}>
       <Routes>
         <Route path="/sign/:token" element={<Sign />} />
+        <Route path="/portal/:token" element={<Portal />} />
         <Route path="/reset" element={<ResetPassword />} />
         <Route path="*" element={<Gate />} />
       </Routes>

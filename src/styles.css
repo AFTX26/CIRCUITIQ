@@ -619,3 +619,7 @@ a.kpi { color: inherit; display: block; } a.kpi:hover { text-decoration: none; b
 .jobs-name { min-width: 220px; }
 @media (max-width: 700px) { .tbl td.jobs-name { display: block; min-width: 0; } .tbl td.jobs-name > div { display: block; text-align: left; } }
 .send-link { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-strong); } .check.consent { align-items: flex-start; gap: 10px; line-height: 1.4; } .check.consent input { margin-top: 3px; flex: none; }
+
+/* Builder page */
+.life.portal-life { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 0 2px; } ul.plain { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; } .doc section.card h3 { margin: 6px 0 2px; font-size: 14px; }
+@media (max-width: 560px) { .life.portal-life { gap: 0 4px; } .life.portal-life .life-step b { font-size: 11px; overflow-wrap: normal; word-break: normal; hyphens: none; } }

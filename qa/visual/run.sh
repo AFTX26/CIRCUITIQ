@@ -18,6 +18,7 @@ CWO=$(one "select id from work_orders where crew_id = (select crew_id from profi
 VISUAL=1 npx vite build --outDir dist-visual >/dev/null 2>&1 || { echo "visual build failed"; exit 1; }
 PORT=4188 node qa/visual/server.mjs >/tmp/visual.log 2>&1 & SRV=$!; trap 'kill $SRV 2>/dev/null' EXIT; sleep 1.5
 CUST=$(one "select c.id from customers c join companies co on co.id=c.company_id where co.name='Sample Electric' and c.name='Lone Star Custom Builders' limit 1")
+BCUST=$(one "select c.id from customers c join companies co on co.id=c.company_id join jobs j on j.customer_id=c.id where co.name='Sample Electric' group by c.id order by count(*) desc, c.name limit 1")
 LEAD=$(one "select l.id from leads l join companies c on c.id=l.company_id where c.name='Sample Electric' and l.closed_at is null order by l.created_at limit 1")
 $P -q -c "update crews c set specialty = case when c.name like '%Trim%' then 'Trim' when c.name like '%Service%' then 'Service' else 'Residential' end, headcount = 2 + length(c.name) % 4 from companies co where co.id = c.company_id and co.name = 'Sample Electric'"
 OFFICE="/ /ask /schedule /change-orders /inspections /renewals /purchasing /purchasing/$PO /service /service?tab=prices /safety /service/$SC /leads /leads/$LEAD /leads/$LEAD?tab=plans /leads/$LEAD?tab=walk /leads/$LEAD?tab=estimates /leads/$LEAD?tab=contracts /jobs/$JOB?tab=estimate /jobs/$JOB?tab=contracts /jobs/$JOB?tab=schedule /jobs/$JOB?tab=materials /jobs/$JOB?tab=costs /jobs/$JOB?tab=billing /billing /billing?tab=unbilled /takeoff/$JOB /financials /financials?tab=bills /financials?tab=yearend /financials?tab=accounts /financials?tab=bank /financials?tab=reports /financials?tab=balance /financials?tab=cash /customers /customers/$CUST /estimates /estimates/$EST /jobs /jobs/$JOB /board /work-orders /work-orders/$WO /crews /crews/$CREW /time /payables /billing /settings /settings?tab=crewpay /settings?tab=people /settings?tab=lists /settings?tab=delivery /settings?tab=sample"
@@ -25,6 +26,8 @@ fail=0
 for w in 390 820 1024 1180 1280; do   # phone, iPad upright, small iPad on its side, iPad on its side, desktop
   echo "== office, ${w}px"; python3 qa/visual/shots.py sampleowner@sample.test "$OUT" $w $OFFICE || fail=1
 done
+TOK=$($P -q -c "delete from portal_links where customer_id = '$BCUST'; insert into portal_links (company_id, customer_id) select company_id, id from customers where id = '$BCUST' returning token")
+echo "== the builder's page, phone and desktop"; for w in 390 1280; do python3 qa/visual/shots.py sampleowner@sample.test "$OUT" $w /portal/$TOK || fail=1; done
 echo "== crew lead, 390px"; python3 qa/visual/shots.py lead1@crew.test "$OUT" 390 /crew /crew/work-orders/$CWO /crew/work-orders/$CWO/walk /crew/pay /crew/compliance || fail=1
 echo "== the walkthrough, driven: place symbols, change item with a photo, change order"
 python3 - "$OUT" <<'PY'

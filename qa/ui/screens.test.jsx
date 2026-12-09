@@ -1077,3 +1077,35 @@ describe('the crew flow, clicked through', () => {
     expect(inv).toEqual({ status: 'confirmed', amount: 990, waiver_name: 'Lou Lead' })
   })
 })
+
+describe('builder page', () => {
+  const click = (root, label) => { const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(label)); expect(b, `button "${label}"`).toBeTruthy(); expect(b.disabled, `"${label}" is enabled`).toBe(false); fireEvent.click(b) }
+  const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+  it('the office makes the link, the builder opens it with no login, and turning it off kills it', async () => {
+    const [{ id: cust }] = await admin("select id from customers where name = 'Bluebonnet Homes'")
+    let v = await open('pm', `/customers/${cust}`); await v.check(['Bluebonnet Homes'])
+    click(v.container, 'Builder page')
+    const d = await dialog()
+    const input = await waitFor(() => { const i = d.querySelector('input[aria-label="Builder page link"]'); if (!i) throw new Error('no link yet'); return i }, { timeout: 8000 })
+    expect(d.textContent).toContain('Not opened yet.'); expect(d.textContent).toContain('Nothing about your costs or crews')
+    const token = input.value.split('/portal/')[1]; expect(token).toMatch(/^[0-9a-f]{48}$/)
+    fireEvent.change(d.querySelector('input[type=email]'), { target: { value: 'super@bluebonnet.test' } }); click(d, 'Email the link')
+    await waitFor(() => expect(d.textContent).toContain('Last emailed to super@bluebonnet.test'), { timeout: 8000 })
+    const [mail] = await admin("select subject, link from outbox where to_addr = 'super@bluebonnet.test'")
+    expect(mail.link).toBe(`/portal/${token}`); expect(mail.subject).toContain('Your projects with')
+    v.done(); cleanup()
+
+    v = await open(null, `/portal/${token}`)
+    await v.check(['Acme Electric', 'Prepared for Bluebonnet Homes', 'Your projects', 'Lot 14 Sage Meadow', 'Rough-in', 'Trim-out'], ['Rough Riders', 'Crew price', 'Gross profit', 'Sign in'])
+    v.done(); cleanup()
+
+    v = await open('pm', `/customers/${cust}`); await v.check(); click(v.container, 'Builder page')
+    const d2 = await dialog(); await waitFor(() => expect(d2.textContent).toContain('Opened 1 time'), { timeout: 8000 })
+    click(d2, 'Turn the link off'); click(await dialog(), 'Turn it off')
+    await waitFor(async () => expect((await admin('select revoked_at from portal_links where token = $1', [token]))[0].revoked_at).toBeTruthy(), { timeout: 8000 })
+    v.done(); cleanup()
+    await see(null, `/portal/${token}`, ['This link isn’t valid'], ['Lot 14'])
+    await see('emp', `/customers/${cust}`, [], ['Builder page'])
+    await admin("delete from portal_links; delete from outbox where to_addr = 'super@bluebonnet.test'")
+  })
+})

@@ -31,6 +31,10 @@ ok('text typed by people is escaped in the email, and a bad link gets no button'
   assert.ok(emailHtml(row()).includes('Open in CircuitIQ') && emailHtml(row()).includes('Notifications')) }
 ok('a signing email to a customer says Review and sign, keeps its line breaks, and has no staff wording')
 
+{ const h = emailHtml(row({ subject: 'Your projects with Acme Electric', body: 'A page for you.', link: '/portal/tok9' }))
+  assert.ok(h.includes('Open your project page') && h.includes('href="https://app.example.com/portal/tok9"') && !h.includes('unless you sign') && !h.includes('Notifications')) }
+ok('a builder page email says Open your project page')
+
 assert.deepEqual((await deliver(row(), {}, fake(200))).result, 'skipped'); assert.deepEqual((await deliver(row(), { RESEND_API_KEY: 'x' }, fake(200))).result, 'skipped')
 assert.equal((await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), {}, fake(200))).result, 'skipped')
 f = fake(200); await deliver(row(), {}, f); assert.equal(f.calls.length, 0)

@@ -16,11 +16,12 @@ export function absolute(site: string, link: string): string {
 }
 
 // A signing link goes to a customer, not to someone with an account, so the wording differs.
-export const toCustomer = (r: Row) => /^\/sign\//.test(r.link ?? "");
+export const toCustomer = (r: Row) => /^\/(sign|portal)\//.test(r.link ?? "");
+const isPortal = (r: Row) => /^\/portal\//.test(r.link ?? "");
 
 export function emailHtml(r: Row): string {
   const url = absolute(r.site_url, r.link);
-  const button = url ? `<p style="margin:26px 0 6px"><a href="${esc(url)}" style="background:#1E88D6;color:#ffffff;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:8px;display:inline-block">${toCustomer(r) ? "Review and sign" : "Open in CircuitIQ"}</a></p>` : "";
+  const button = url ? `<p style="margin:26px 0 6px"><a href="${esc(url)}" style="background:#1E88D6;color:#ffffff;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:8px;display:inline-block">${isPortal(r) ? "Open your project page" : toCustomer(r) ? "Review and sign" : "Open in CircuitIQ"}</a></p>` : "";
   return `<!doctype html><html><body style="margin:0;background:#F3F5F9;font-family:-apple-system,'Segoe UI',Arial,sans-serif;color:#121C33">
 <div style="max-width:560px;margin:0 auto;padding:24px 14px">
 <div style="background:#0D1626;border-radius:12px 12px 0 0;padding:18px 24px;font-size:20px;font-weight:700;letter-spacing:.02em;color:#ffffff">CIRCUIT<span style="color:#2DB4F3">IQ</span></div>
@@ -28,7 +29,7 @@ export function emailHtml(r: Row): string {
 <h1 style="font-size:19px;line-height:1.3;margin:0 0 10px">${esc(r.subject)}</h1>
 ${r.body ? `<p style="font-size:15px;line-height:1.5;margin:0;color:#33405A">${esc(r.body).replace(/\n/g, "<br>")}</p>` : ""}${button}
 </div>
-<p style="font-size:12px;color:#667085;margin:14px 6px 0">Sent by ${esc(r.company)} through CircuitIQ. ${toCustomer(r) ? "If you weren't expecting this, you can ignore it; nothing happens unless you sign." : "You can turn these emails off under your account, Notifications."}</p>
+<p style="font-size:12px;color:#667085;margin:14px 6px 0">Sent by ${esc(r.company)} through CircuitIQ. ${isPortal(r) ? "If you weren't expecting this, you can ignore it." : toCustomer(r) ? "If you weren't expecting this, you can ignore it; nothing happens unless you sign." : "You can turn these emails off under your account, Notifications."}</p>
 </div></body></html>`;
 }
 

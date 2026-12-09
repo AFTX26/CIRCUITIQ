@@ -8,6 +8,7 @@ import { Crud, Filters, FormModal, Loading, PageHead, Pick, Status, matches } fr
 import { SiteMap } from '../components/SiteMap'
 import { parsePlace } from '../components/Weather'
 import { Empty, Icon, Pill } from '../components/ui'
+import { PortalLink } from './Portal'
 import { useSession } from '../lib/session'
 import { CUSTOMER_KINDS, EST_STATUS, JOB_STATUS } from '../lib/constants'
 import { fmtDate, fmtPhone, money } from '../lib/format'
@@ -63,7 +64,7 @@ const sumOf = (l, f) => l.reduce((n, x) => n + Number(f(x) || 0), 0)
 export function CustomerDetail() {
   const { id } = useParams(); const s = useSession(); const nav = useNavigate()
   const can = s.is('owner', 'estimator', 'pm'), sales = s.is('owner', 'estimator', 'pm', 'accounting'), seesValue = s.is('owner', 'estimator', 'pm', 'accounting'), seesBilled = s.is('owner', 'pm', 'accounting')
-  const [edit, setEdit] = useState(false); const [add, setAdd] = useState(false); const [tick, setTick] = useState(0); const [show, setShow] = useState('all'); const [text, setText] = useState(''); const [closed, setClosed] = useState(false)
+  const [edit, setEdit] = useState(false); const [add, setAdd] = useState(false); const [portal, setPortal] = useState(false); const [tick, setTick] = useState(0); const [show, setShow] = useState('all'); const [text, setText] = useState(''); const [closed, setClosed] = useState(false)
   const { data, loading, error } = useLoad(async () => {
     const [[c], jobs, leads, estimates, customers, people] = await Promise.all([
       q(db('customers').select('*').eq('id', id)), q(db('job_directory').select('*').eq('customer_id', id).order('number', { ascending: false })),
@@ -99,7 +100,7 @@ export function CustomerDetail() {
         <Link className="back-btn" to="/customers">{Icon.up && <span style={{ display: 'inline-flex', transform: 'rotate(-90deg)' }}>{Icon.up}</span>}Customers</Link>
         <div className="page-head"><div><h1>{c.name}</h1>
           <p>{[CUSTOMER_KINDS[c.kind], fmtPhone(c.phone), c.email, c.address].filter(Boolean).join(' · ')}{!c.active && ' · inactive'}</p></div>
-          <div className="row">{can && <button className="btn" onClick={() => setEdit(true)}>{Icon.edit}Edit</button>}{s.is('owner', 'pm') && <button className="btn primary" onClick={() => setAdd(true)}>{Icon.plus}New job</button>}</div></div>
+          <div className="row">{s.is('owner', 'pm', 'accounting') && jobs.length > 0 && <button className="btn" onClick={() => setPortal(true)}>Builder page</button>}{can && <button className="btn" onClick={() => setEdit(true)}>{Icon.edit}Edit</button>}{s.is('owner', 'pm') && <button className="btn primary" onClick={() => setAdd(true)}>{Icon.plus}New job</button>}</div></div>
       </div>
 
       <Crud compact title="Contacts" table="contacts" where={(b) => b.eq('customer_id', id)} order="name" asc noun="contact" canWrite={can} fields={contactFields} base={{ customer_id: id }} empty="No contacts yet. Add the people you deal with here."
@@ -138,6 +139,7 @@ export function CustomerDetail() {
           </table></div>)}
       </section>
 
+      {portal && <PortalLink customer={c} onClose={() => setPortal(false)} />}
       {edit && <FormModal title={`Edit ${c.name}`} fields={fields} initial={c} onClose={() => setEdit(false)} onSave={async (v) => { await q(db('customers').update(v).eq('id', id)); setTick((t) => t + 1) }} />}
       {add && <FormModal title={`New job for ${c.name}`} saveLabel="Create job" wide onClose={() => setAdd(false)} onSave={createJob}
         fields={[...jobFields(data.customers, data.people).filter((f) => f.key !== 'customer_id'), ...sqftFields]} />}
