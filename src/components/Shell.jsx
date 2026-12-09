@@ -26,6 +26,7 @@ const NAV = [
   ['/inspections', 'Inspections', Icon.estimate, ['owner', 'estimator', 'pm', 'scheduler', 'accounting']],
   ['/service', 'Service calls', Icon.hardhat, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/purchasing', 'Purchasing', Icon.file, ['owner', 'pm', 'scheduler', 'accounting']],
+  ['/safety', 'Safety and quality', Icon.hardhat, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/renewals', 'Licenses and permits', Icon.file, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/crews', 'Crews', Icon.users, ['owner', 'pm', 'scheduler', 'accounting']],
   ['/time', 'Employees', Icon.history, ['owner', 'pm', 'scheduler', 'accounting']],

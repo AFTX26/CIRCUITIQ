@@ -13,6 +13,7 @@ import { ChangeOrdersAll, InspectionsAll } from './pages/Overviews'
 import { Renewals } from './pages/Renewals'
 import { Purchasing, PurchaseOrder } from './pages/Purchasing'
 import { Service, ServiceCall } from './pages/Service'
+import { Safety } from './pages/Safety'
 import { BrandHead, Icon } from './components/ui'
 import { AuthPage, Welcome, ResetPassword } from './pages/Auth'
 
@@ -105,6 +106,7 @@ function OfficeApp() {
           <Route path="/ask" element={<Intelligence />} />
           <Route path="/change-orders" element={<Only roles={['owner', 'estimator', 'pm', 'accounting']}><ChangeOrdersAll /></Only>} />
           <Route path="/inspections" element={<InspectionsAll />} />
+          <Route path="/safety" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Safety /></Only>} />
           <Route path="/service" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Service /></Only>} />
           <Route path="/service/:id" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><ById C={ServiceCall} /></Only>} />
           <Route path="/purchasing" element={<Only roles={['owner', 'pm', 'scheduler', 'accounting']}><Purchasing /></Only>} />

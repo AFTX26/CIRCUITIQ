@@ -940,6 +940,26 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
       const pd = document.querySelector('[role=dialog]'); expect(pd.querySelector('[aria-label="Line 1 description"]').value).toBe('Screen test box (STB-1)'); expect(pd.querySelector('[aria-label="Line 1 quantity"]').value).toBe('24'); expect(pd.querySelector('[aria-label="Line 1 price each"]').value).toBe('0.75'); v.done()
     } finally { sessionStorage.removeItem('ciq-po-seed'); await admin(`delete from estimates where id = '${e.id}'; delete from assemblies where id = '${a.id}'; delete from materials where id = '${m.id}'`).catch(() => {}) }
   }, 60000)
+  it('safety and quality: the field reports a near miss from the phone, the office is told and closes it with what was done', async () => {
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'"); const [own] = await admin("select id from profiles where email = 'owner@a.test'")
+    const dialog = () => waitFor(() => { const d = document.querySelector('[role=dialog]'); if (!d) throw new Error('no dialog'); return d })
+    try {
+      await admin(`delete from notifications where user_id = '${own.id}' and title like 'Near miss reported%'`)
+      let v = await open('emp', '/field'); await v.check(['Safety', 'Report a safety issue', 'Log a toolbox talk'])
+      click(v.container, 'Report a safety issue'); let d = await dialog(); expect(d.textContent).toContain('Near miss'); expect(d.textContent).not.toContain('Quality deficiency')
+      fireEvent.change(d.querySelector('select'), { target: { value: 'near_miss' } }); fireEvent.change(d.querySelector('input[placeholder^="Ladder safety"]'), { target: { value: 'Screen test near miss' } }); click(d, 'Send to the office')
+      await shows(v, 'Sent to the office'); v.done(); cleanup()
+      const [n] = await admin(`select count(*)::int as n from notifications where user_id = '${own.id}' and title = 'Near miss reported: Screen test near miss'`); expect(n.n).toBe(1)
+      v = await open('pm', '/safety'); await v.check(['Safety and quality', 'Days since an injury', 'Open safety items', 'Toolbox talks this month', 'Open deficiencies', 'Screen test near miss', 'Near miss', 'Open', 'Add a record', 'Export PDF'])
+      fireEvent.click([...v.container.querySelectorAll('.tbl tbody tr')].find((r) => /Screen test near miss/.test(r.textContent)))
+      d = await dialog(); await waitFor(() => expect(d.textContent).toContain('What was done about it')); expect([...d.querySelectorAll('button')].find((b) => b.textContent === 'Close it').disabled).toBe(true)
+      fireEvent.change(d.querySelector('textarea'), { target: { value: 'Tool lanyards issued for attic work.' } }); click(d, 'Close it'); await shows(v, 'Closed')
+      const [r] = await admin(`select status, action, closed_name from site_records where title = 'Screen test near miss'`); expect([r.status, r.action]).toEqual(['closed', 'Tool lanyards issued for attic work.']); expect(r.closed_name).toBeTruthy()
+      v.done(); cleanup()
+      await see('acct', '/safety', ['Screen test near miss', 'Closed'], ['Add a record'])
+      await see('est', '/safety', ['Not available'])
+    } finally { await admin(`delete from site_records where title = 'Screen test near miss'; delete from notifications where title like 'Near miss reported: Screen test%'`).catch(() => {}) }
+  }, 60000)
   it('year end: the 1099 worksheet, the trial balance, and one workbook for the accountant', async () => {
     const made = []; const c0 = URL.createObjectURL, r0 = URL.revokeObjectURL; URL.createObjectURL = (b) => { made.push(b); return 'blob:x' }; URL.revokeObjectURL = () => {}
     try {

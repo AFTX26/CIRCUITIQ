@@ -81,6 +81,7 @@ export function FieldHome() {
       {later[0] && <Assign i={later[0]} kicker="Next assignment" tone="muted" />}
       <MyServiceCalls />
       <MyWork />
+      <SafetyReport jobs={openJobs} />
       {later.length > 1 && <section className="stack gap-s"><h2>Coming up</h2>{later.slice(1).map((i) => <Link key={i.id} to={`/field/jobs/${i.job_id}`} className="wo-card"><div className="row between"><strong>{fmtDate(i.work_date)}</strong><span className="muted small">{Number(i.hours_planned)} h</span></div><div>{job[i.job_id] ? `J-${job[i.job_id].number} ${job[i.job_id].name}` : ''}</div>{i.task && <div className="small muted">{i.task}</div>}</Link>)}</section>}
       <section className="stack gap-s"><h2>Jobs</h2>{openJobs.slice(0, 30).map((j) => <Link key={j.id} to={`/field/jobs/${j.id}`} className="wo-card"><strong>J-{j.number} {j.name}</strong><div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')}</div></Link>)}</section>
     </>
@@ -208,5 +209,22 @@ export function FieldService() {
       {note != null && <div className="card stack gap-s"><Field label="What did you find and fix?"><textarea className="input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <div className="row" style={{ gap: 8 }}><button className="btn primary grow" disabled={busy || !note.trim()} onClick={() => run(() => rpc('service_set_status', { p_id: c.id, p_status: 'done', p_resolution: note }), 'Done. The office has been told.')}>Send to the office</button><button className="btn" onClick={() => setNote(null)}>Not yet</button></div></div>}
     </>
+  )
+}
+
+// Report a safety issue or log a toolbox talk from the phone. The office is told at once about an incident, near miss or hazard.
+export function SafetyReport({ jobs, jobId }) {
+  const toast = useToast(); const [open, setOpen] = useState(null), [Form, setForm] = useState(null), [mine, setMine] = useState(0)
+  const start = async (kinds) => { if (!Form) { const m = await import('../Safety'); setForm(() => m.recordFields) } setOpen(kinds) }
+  return (
+    <section className="card stack gap-s"><h2 style={{ margin: 0 }}>Safety</h2>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn grow" onClick={() => start({ incident: 'Incident: someone was hurt or something was damaged', near_miss: 'Near miss: it almost happened', hazard: 'Hazard: something unsafe on site' })}>Report a safety issue</button>
+        <button className="btn grow" onClick={() => start({ toolbox_talk: 'Toolbox talk' })}>Log a toolbox talk</button>
+      </div>
+      {mine > 0 && <div className="small muted">Sent to the office. Thank you for reporting it.</div>}
+      {open && Form && <FormModal title={open.toolbox_talk ? 'Toolbox talk' : 'Report a safety issue'} saveLabel="Send to the office" fields={Form({ kinds: open, jobs: jobs || [] }).filter((f) => open.toolbox_talk ? f.key !== 'severity' : true)} initial={{ job_id: jobId || '' }} onClose={() => setOpen(null)}
+        onSave={async (v) => { await q(db('site_records').insert({ ...v, severity: v.kind === 'incident' ? v.severity || '' : '' })); toast(open.toolbox_talk ? 'Toolbox talk logged' : 'Reported. The office has been told.'); setMine((n) => n + 1); setOpen(null) }} />}
+    </section>
   )
 }
