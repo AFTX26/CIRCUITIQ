@@ -1,6 +1,7 @@
 // Owner-only settings: the company, the rules for crew work orders and pay, people and invitations, and the lists
 // the rest of the system picks from.
 import { BackupCard } from './History'
+import { Automations } from './Automations'
 import { AddCompany, AwayPeople } from '../components/Companies'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -198,7 +199,7 @@ export function Settings() {
   return (
     <div className="stack">
       <PageHead title="Settings" />
-      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['delivery', 'Email and text'], ['data', 'Backup and history'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['company', 'Company'], ['crewpay', 'Crew work orders and pay'], ['people', 'People'], ['lists', 'Lists'], ['delivery', 'Email and text'], ['auto', 'Automations'], ['data', 'Backup and history'], ['sample', 'Sample data']]} value={tab} onChange={setTab} />
       {tab === 'company' && <SettingsForm fields={COMPANY} />}
       {tab === 'company' && <AddCompany />}
       {tab === 'crewpay' && <Crud title="Crew pay by house size" table="crew_rate_tiers" order="effective_on" noun="bracket" addLabel="Add a bracket"
@@ -212,6 +213,7 @@ export function Settings() {
       {tab === 'people' && <People />}
       {tab === 'lists' && <Lists />}
       {tab === 'delivery' && <Delivery />}
+      {tab === 'auto' && <Automations />}
       {tab === 'data' && <BackupCard />}
       {tab === 'sample' && <SampleData />}
     </div>

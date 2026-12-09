@@ -1295,3 +1295,20 @@ describe('messages', () => {
     } finally { await admin('delete from messages'); await admin("delete from outbox where to_addr = 'bo@bluebonnet.test'"); await admin("update customers set email = '' where id = $1", [id]); await admin('delete from change_log') }
   })
 })
+
+describe('automations', () => {
+  it('the owner makes a rule from an example; moving a job to trim then tells accounting', async () => {
+    const dialog = () => waitFor(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) throw new Error('no dialog'); return d })
+    const [o] = await admin("select company_id from profiles where email = 'owner@a.test'")
+    const [j] = await admin("select id, status from jobs where id = $1", [ID.job])
+    try {
+      const v = await open('owner', '/settings?tab=auto'); await v.check(['Automations', 'No rules yet', 'Start from an example'])
+      fireEvent.click([...v.container.querySelectorAll('button')].find((b) => b.textContent === 'Bill the rough-in when a job reaches trim'))
+      const d = await dialog(); expect(d.textContent).toContain('Who is told'); fireEvent.click([...d.querySelectorAll('button')].find((b) => b.textContent === 'Save the rule'))
+      await waitFor(() => expect(v.container.textContent).toContain('When a job moves to Trim-out, tell Accounting.'), { timeout: 8000 }); await v.check(['Hasn’t run yet', 'On']); v.done(); cleanup()
+      await admin("update jobs set status = case when status = 'trim' then 'rough_in' else status end where id = $1", [ID.job]); await admin("update jobs set status = 'trim' where id = $1", [ID.job])
+      const [n] = await admin("select title from notifications where company_id = $1 and title like '%is at trim: bill the rough-in' limit 1", [o.company_id]); expect(n.title).toMatch(/^J-\d+ /)
+      await see('owner', '/settings?tab=auto', ['Ran 1 time', 'Recent runs', 'Done', 'Told: accounting'])
+    } finally { await admin('delete from automations'); await admin("delete from notifications where title like '%bill the rough-in'"); await admin('update jobs set status = $2 where id = $1', [ID.job, j.status]); await admin('delete from change_log') }
+  })
+})
