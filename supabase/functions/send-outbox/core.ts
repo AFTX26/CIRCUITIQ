@@ -2,7 +2,7 @@
 // No Deno or Node APIs here, only fetch, so the same file runs in the edge function and in qa/outbox.test.mjs.
 
 export type Row = { id: string; channel: string; to_addr: string; subject: string; body: string; link: string; company: string; site_url: string; staff?: boolean; reply_to?: string | null };
-export type Env = { RESEND_API_KEY?: string; MAIL_FROM?: string; TWILIO_ACCOUNT_SID?: string; TWILIO_AUTH_TOKEN?: string; TWILIO_FROM?: string };
+export type Env = { RESEND_API_KEY?: string; MAIL_FROM?: string; TWILIO_ACCOUNT_SID?: string; TWILIO_AUTH_TOKEN?: string; TWILIO_API_KEY_SID?: string; TWILIO_API_KEY_SECRET?: string; TWILIO_FROM?: string };
 export type Result = { result: "sent" | "retry" | "skipped" | "failed"; error?: string };
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 
@@ -66,13 +66,16 @@ export async function deliver(r: Row, env: Env, fetchFn: Fetch = fetch as unknow
       return outcome(res, "Resend");
     }
     if (r.channel === "sms") {
-      if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN || !env.TWILIO_FROM) return { result: "skipped", error: "Texting isn't connected yet. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM to the send-outbox function's secrets." };
+      // Signs in with a restricted API key when one is set (it can be limited to sending messages and revoked on its own), else with the account's auth token.
+      const twilioUser = env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET ? env.TWILIO_API_KEY_SID : env.TWILIO_ACCOUNT_SID;
+      const twilioPass = env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET ? env.TWILIO_API_KEY_SECRET : env.TWILIO_AUTH_TOKEN;
+      if (!env.TWILIO_ACCOUNT_SID || !twilioPass || !env.TWILIO_FROM) return { result: "skipped", error: "Texting isn't connected yet. Add TWILIO_ACCOUNT_SID, TWILIO_FROM and either TWILIO_API_KEY_SID with TWILIO_API_KEY_SECRET or TWILIO_AUTH_TOKEN to the send-outbox function's secrets." };
       if (!/^\+[1-9][0-9]{7,14}$/.test(r.to_addr)) return { result: "failed", error: "Not a mobile number." };
       const form = new URLSearchParams({ To: r.to_addr, Body: smsText(r) });
       form.set(env.TWILIO_FROM.startsWith("MG") ? "MessagingServiceSid" : "From", env.TWILIO_FROM);
       const res = await fetchFn(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(env.TWILIO_ACCOUNT_SID)}/Messages.json`, {
         method: "POST",
-        headers: { Authorization: "Basic " + btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`), "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { Authorization: "Basic " + btoa(`${twilioUser}:${twilioPass}`), "Content-Type": "application/x-www-form-urlencoded" },
         body: form.toString(),
       });
       return outcome(res, "Twilio");

@@ -11,7 +11,8 @@ const SECRET = (() => {
 const admin = createClient(URL_, SECRET, { auth: { persistSession: false, autoRefreshToken: false } });
 const env: Env = {
   RESEND_API_KEY: Deno.env.get("RESEND_API_KEY"), MAIL_FROM: Deno.env.get("MAIL_FROM"),
-  TWILIO_ACCOUNT_SID: Deno.env.get("TWILIO_ACCOUNT_SID"), TWILIO_AUTH_TOKEN: Deno.env.get("TWILIO_AUTH_TOKEN"), TWILIO_FROM: Deno.env.get("TWILIO_FROM"),
+  TWILIO_ACCOUNT_SID: Deno.env.get("TWILIO_ACCOUNT_SID"), TWILIO_AUTH_TOKEN: Deno.env.get("TWILIO_AUTH_TOKEN"),
+  TWILIO_API_KEY_SID: Deno.env.get("TWILIO_API_KEY_SID"), TWILIO_API_KEY_SECRET: Deno.env.get("TWILIO_API_KEY_SECRET"), TWILIO_FROM: Deno.env.get("TWILIO_FROM"),
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 

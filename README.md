@@ -80,7 +80,8 @@ Settings, Sample data loads two builders, four crews and eight houses at every s
 Every notification is queued in `public.outbox` for email and/or text by the recipient's own settings (account menu,
 Notifications), and invitations are emailed. The `send-outbox` edge function sends the queue once a minute. Set these
 as function secrets in Supabase to connect the providers: `RESEND_API_KEY` and `MAIL_FROM` for email;
-`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` for texts. Until then messages are marked "Not sent" with
+`TWILIO_ACCOUNT_SID`, `TWILIO_FROM` and either a restricted API key (`TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`;
+it only needs permission to create messages) or `TWILIO_AUTH_TOKEN` for texts. Until then messages are marked "Not sent" with
 the reason and everything still shows under the bell. `platform.site_url` and `platform.functions_url` hold the site
 address used in links and the project's functions address.
 

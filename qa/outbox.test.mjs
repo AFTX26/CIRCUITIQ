@@ -68,6 +68,12 @@ assert.equal((await deliver(row({ channel: 'sms', to_addr: '4695550101' }), sms,
 assert.equal((await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), sms, fake(400, '{"code":21610}'))).result, 'failed')
 ok('a messaging service id is used when given; a number not in +1 form or an opted-out number fails')
 
+f = fake(201); r = await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), { TWILIO_ACCOUNT_SID: 'AC123', TWILIO_API_KEY_SID: 'SK456', TWILIO_API_KEY_SECRET: 'shh', TWILIO_FROM: '+12145550100' }, f)
+assert.deepEqual(r, { result: 'sent' }); assert.equal(f.calls[0].url, 'https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json'); assert.equal(f.calls[0].headers.Authorization, 'Basic ' + btoa('SK456:shh'))
+f = fake(201); await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), { ...sms, TWILIO_API_KEY_SID: 'SK456', TWILIO_API_KEY_SECRET: 'shh' }, f); assert.equal(f.calls[0].headers.Authorization, 'Basic ' + btoa('SK456:shh'))
+assert.equal((await deliver(row({ channel: 'sms', to_addr: '+14695550101' }), { TWILIO_ACCOUNT_SID: 'AC123', TWILIO_API_KEY_SID: 'SK456', TWILIO_FROM: '+12145550100' }, fake(201))).result, 'skipped')
+ok('a restricted API key signs in when set, for the same account; half a key is not connected')
+
 const long = smsText(row({ body: 'x'.repeat(900) })); assert.ok(long.length <= 300 && long.endsWith('https://app.example.com/crew/work-orders/abc') && long.includes('…'))
 assert.equal(smsText(row({ body: '', link: '' })), 'Acme Electric: New work order: WO-12 Rough-in, 14 Sage Meadow Ln')
 ok('a long message is cut to fit one text and keeps its link')
