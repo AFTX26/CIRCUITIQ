@@ -17,7 +17,8 @@ begin
     perform t.as_admin(); perform t.ok(t2 <> t1 and (select signer_label = 'Spouse' and snapshot = (select snapshot from sign_links where token = t1) from sign_links where token = t2), 'each signer gets their own link to the same frozen document');
     perform t.as_anon(); j := sign_get(t1); perform t.ok((j->>'waiting')::int = 2 and j->'cosigners' = '[]', 'a signer sees that two others still have to sign');
     perform sign_submit(t1, 'accepted', 'Bo Builder', 'President', sig, true);
-    perform t.as_admin(); perform t.ok((select status = 'sent' and signed_at is null from contracts where id = k) and exists (select 1 from activity where entity_id = job and action = 'contract_signed_part'), 'after the first signature the contract still waits');
+    perform t.as_admin(); update sign_links set signed_at = signed_at - interval '1 minute' where token = t1;   -- real signers sign at different times; inside one test transaction they would tie
+    perform t.ok((select status = 'sent' and signed_at is null from contracts where id = k) and exists (select 1 from activity where entity_id = job and action = 'contract_signed_part'), 'after the first signature the contract still waits');
     perform t.as_user(u_p); perform t.refused(format('select contract_remove_signer(%L)', t1), 'someone who signed can''t be taken off');
     perform t.ok((select count(*) = 3 from jsonb_array_elements(sign_tracking()->'rows') x where x->>'ref_id' = k::text) and (select bool_and(x->>'state' <> 'countersign') from jsonb_array_elements(sign_tracking()->'rows') x where x->>'ref_id' = k::text), 'the tracking page shows a row for each signer, none ready to countersign yet');
     perform contract_remove_signer(t3);

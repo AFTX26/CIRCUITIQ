@@ -70,6 +70,15 @@ sideways, shows a load error or logs a console error, and leaves screenshots in 
 After applying migrations to a Supabase project, run `qa/fingerprint.sql` there and on the local test database: the
 rows must match.
 
+### Tests gate publishing
+
+`.github/workflows/test.yml` runs `npm test` and a production build on GitHub for every push to `main`. When they
+pass, the workflow moves the `production` branch to that commit. Netlify publishes www.mycircuitiq.com from
+`production`, so a push that fails a test is never published and the live site stays on the last version that passed.
+Work is pushed to `main` as before; nobody pushes to `production` by hand. Database migrations are still applied to
+Supabase by hand before the push, and a new migration must leave the screens already published working, because the
+database changes a few minutes before the site does.
+
 ## Sample data
 
 Settings, Sample data loads two builders, four crews and eight houses at every stage, and removes them again
