@@ -60,3 +60,7 @@ input,select,textarea,button{font:inherit}
 .shot{display:block;max-width:100%;height:auto;border:1px solid #D5DBE8;border-radius:6px}
 .foot-links a{color:#fff;text-decoration:none;padding-block:12px}
 .foot-links a:hover{color:#fff;text-decoration:underline}
+
+/* the way in to the job management system (CircuitIQ) for crews and staff */
+.login{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;box-sizing:border-box;border:1.5px solid #001F5D;border-radius:4px;color:#001F5D;text-decoration:none;font-weight:600}
+.login:hover{background:#001F5D;color:#fff}
