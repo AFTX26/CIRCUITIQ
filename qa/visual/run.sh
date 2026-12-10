@@ -47,6 +47,7 @@ PY
 $P -q -c "insert into job_files (company_id, job_id, kind, name, path) select company_id, id, 'plan', 'Electrical plan.pdf', company_id || '/jobs/' || id || '/plan.pdf' from jobs where id = '$JOB' and not exists (select 1 from job_files f where f.job_id = jobs.id and f.kind = 'plan')"
 $P -q -c "insert into job_files (company_id, job_id, kind, name, path) select company_id, id, 'plan', 'Electrical plan Rev B.pdf', company_id || '/jobs/' || id || '/planB.pdf' from jobs where id = '$JOB' and not exists (select 1 from job_files f where f.job_id = jobs.id and f.path like '%/planB.pdf')"
 python3 qa/visual/walk.py sampleowner@sample.test "$JOB" "$OUT" || fail=1
+echo "== pinch to zoom on every plan, with real touches"; python3 qa/visual/pinch.py sampleowner@sample.test "$JOB" || fail=1
 echo "== markup on the plans: pen, highlighter, note, eraser, Pencil with a resting hand"; $P -q -c "delete from takeoff_ink"; python3 qa/visual/ink.py sampleowner@sample.test "$JOB" "$OUT" || fail=1
 echo "== room photos on a phone, as a crew lead"; python3 qa/visual/rooms_phone.py lead1@crew.test "$CWO" "$OUT" || fail=1
 python3 qa/visual/rooms_phone.py lead1@crew.test "$CWO" "$OUT" old || fail=1

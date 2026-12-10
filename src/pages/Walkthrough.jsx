@@ -3,6 +3,7 @@
 // from the company's list, usually with a photo), an issue (something to correct) and a plain photo. With no plan
 // loaded it works as a photo log. The change items become a change order; once the customer approves it, each item
 // is closed out here with a photo of it finished (migration 0016). Crews and field employees never see prices.
+import { flushSync } from 'react-dom'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db, q, rpc, useLoad, act, uploadFile, openFile, fileUrl } from '../lib/db'
@@ -41,7 +42,27 @@ export async function pdfjs() {
 
 // One plan sheet (a PDF page or an image) with the marks on top. Tap the sheet to place; drag a mark to move it.
 function Sheet({ plan, page, setPages, zoom, setZoom, marks, nums, fin, shapes = [], rooms = [], onRoom, draft, onSize, onTap, onOpen, onMove }) {
-  const wrap = useRef(null), canvas = useRef(null), stage = useRef(null), pts = useRef(new Map()), pinch = useRef(null), drag = useRef(null)
+  const wrap = useRef(null), canvas = useRef(null), stage = useRef(null), pinch = useRef(null), drag = useRef(null), skipTap = useRef(false), zoomNow = useRef(zoom)
+  zoomNow.current = zoom
+  // Two fingers on the sheet zoom about the spot between them and drag the sheet; one finger scrolls as usual. Done with
+  // touch events so the browser's own two-finger scroll can be turned away. On a trackpad, pinch (Ctrl + wheel) zooms too.
+  useEffect(() => {
+    const el = wrap.current; if (!el) return undefined
+    const clamp = (z) => Math.min(5, Math.max(0.5, z))
+    const two = (e) => { const [a, b] = [e.touches[0], e.touches[1]]; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 } }
+    // zoom to nz keeping the point of the sheet that was at (fromX, fromY) on screen under (toX, toY)
+    const zoomAbout = (nz, fromX, fromY, toX, toY) => { const st = stage.current; if (!st) return; const r = st.getBoundingClientRect(), fx = (fromX - r.left) / r.width, fy = (fromY - r.top) / r.height
+      flushSync(() => setZoom(nz))   // the sheet must be its new size before the scroll is corrected
+      const n = stage.current?.getBoundingClientRect(); if (n) { el.scrollLeft += n.left + fx * n.width - toX; el.scrollTop += n.top + fy * n.height - toY }
+      requestAnimationFrame(() => { if (pinch.current) pinch.current.busy = false }) }
+    const start = (e) => { if (e.touches.length === 2) { drag.current = null; setMoving(null); pinch.current = { ...two(e), z: zoomNow.current, busy: false } } }
+    const moveT = (e) => { const g = pinch.current; if (!g || e.touches.length < 2) return; e.preventDefault(); if (g.busy) return
+      const now = two(e), nz = clamp(g.z * now.d / g.d), fromX = g.x, fromY = g.y; g.busy = true; g.x = now.x; g.y = now.y; g.d = now.d; g.z = nz; zoomAbout(nz, fromX, fromY, now.x, now.y) }
+    const end = (e) => { if (pinch.current && e.touches.length < 2) { pinch.current = null; skipTap.current = true; setTimeout(() => { skipTap.current = false }, 450) } }
+    const wheel = (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); zoomAbout(clamp(zoomNow.current * (e.deltaY < 0 ? 1.15 : 1 / 1.15)), e.clientX, e.clientY, e.clientX, e.clientY) }
+    el.addEventListener('touchstart', start, { passive: true }); el.addEventListener('touchmove', moveT, { passive: false }); el.addEventListener('touchend', end); el.addEventListener('touchcancel', end); el.addEventListener('wheel', wheel, { passive: false })
+    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', moveT); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); el.removeEventListener('wheel', wheel) }
+  }, [setZoom])
   const [src, setSrc] = useState(null), [err, setErr] = useState(''), [ratio, setRatio] = useState(0.7), [fit, setFit] = useState(0), [moving, setMoving] = useState(null), [doc, setDoc] = useState(null), [drawing, setDrawing] = useState(false)
   const isPdf = /\.pdf$/i.test(plan.name) || /\.pdf$/i.test(plan.path)
   useEffect(() => { let live = true; setSrc(null); setErr(''); fileUrl(plan.path).then((u) => live && setSrc(u), (e) => live && setErr(e.message)); return () => { live = false } }, [plan.path])
@@ -70,29 +91,23 @@ function Sheet({ plan, page, setPages, zoom, setZoom, marks, nums, fin, shapes =
     return () => { live = false; job?.cancel?.() }
   }, [doc, page, sharp, onSize])
   const at = (e) => { const r = stage.current.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) } }
-  // two fingers zoom; one finger (or the mouse) scrolls the page as usual
-  const down = (e) => { pts.current.set(e.pointerId, e); if (pts.current.size === 2) { const [a, b] = [...pts.current.values()]; pinch.current = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: zoom } } }
   const move = (e) => {
     if (drag.current) { const p = at(e); if (drag.current.moved || Math.hypot(e.clientX - drag.current.sx, e.clientY - drag.current.sy) > 6) { drag.current.moved = true; setMoving({ id: drag.current.id, ...p }) } return }
-    if (!pts.current.has(e.pointerId)) return
-    pts.current.set(e.pointerId, e)
-    if (pinch.current && pts.current.size === 2) { const [a, b] = [...pts.current.values()]; setZoom(Math.min(5, Math.max(0.5, pinch.current.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.current.d))) }
   }
   const up = (e) => {
-    pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null
-    if (drag.current) { const d = drag.current; drag.current = null; if (d.moved && moving) onMove(d.id, moving.x, moving.y); else if (!d.moved) onOpen(d.id); setMoving(null) }
+    if (drag.current) { const d = drag.current; drag.current = null; if (d.moved && moving) onMove(d.id, moving.x, moving.y); else if (!d.moved && !skipTap.current) onOpen(d.id); setMoving(null) }
   }
   const width = Math.max(280, fit) * zoom
   return (
-    <div className="sheet-wrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div className="sheet-wrap" ref={wrap} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {err ? <div className="callout bad">{err}</div> : !src ? <p className="muted" style={{ padding: 16 }}>Opening the plan…</p> : (
-        <div className="sheet" ref={stage} style={{ width, height: isPdf ? width * ratio : undefined }} onClick={(e) => { if (e.target === e.currentTarget || e.target.tagName === 'CANVAS' || e.target.tagName === 'IMG') onTap(at(e)) }}>
+        <div className="sheet" ref={stage} style={{ width, height: isPdf ? width * ratio : undefined }} onClick={(e) => { if (skipTap.current) return; if (e.target === e.currentTarget || e.target.tagName === 'CANVAS' || e.target.tagName === 'IMG') onTap(at(e)) }}>
           {isPdf && drawing && <span className="drawing">Drawing the sheet…</span>}
           {isPdf ? <canvas ref={canvas} /> : <img src={src} alt={plan.name} draggable={false} onError={() => setErr('The plan image couldn’t be shown.')} />}
           <svg className="shapes" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
             {draft?.length > 0 && <polyline points={draft.map((q) => q.join(',')).join(' ')} className="draft" />}
           </svg>
-          {rooms.map((r) => <button key={r.id} type="button" className={`roompin ${r.done ? 'done' : ''}`} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%` }} onClick={(e) => { e.stopPropagation(); onRoom(r.id) }}>{r.done ? '✓ ' : ''}{r.name}</button>)}
+          {rooms.map((r) => <button key={r.id} type="button" className={`roompin ${r.done ? 'done' : ''}`} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%` }} onClick={(e) => { e.stopPropagation(); if (!skipTap.current) onRoom(r.id) }}>{r.done ? '✓ ' : ''}{r.name}</button>)}
           {draft?.map((q, i) => <span key={i} className="vtx" style={{ left: `${q[0] * 100}%`, top: `${q[1] * 100}%` }} />)}
           {marks.map((m) => { const pos = moving?.id === m.id ? moving : m; return (
             <button key={m.id} type="button" className={`mark k-${m.kind} ${m.status === 'resolved' ? 'done' : ''}`} style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }} title={m.label || KINDS[m.kind][0]}
