@@ -1,0 +1,62 @@
+/* Forged Electrical. Colours and type come from the home page design: navy #001F5D, red #C8102E,
+   Archivo (wide and heavy for headings), IBM Plex Mono for the small labels. */
+@font-face{font-family:'Archivo';src:url(/assets/fonts/archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-style:normal;font-display:swap}
+@font-face{font-family:'IBM Plex Mono';src:url(/assets/fonts/plex-mono-400.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'IBM Plex Mono';src:url(/assets/fonts/plex-mono-500.woff2) format('woff2');font-weight:500;font-style:normal;font-display:swap}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:'Archivo',system-ui,sans-serif;color:#0B1530;background:#fff;line-height:1.55}
+a{color:#001F5D}a:hover{color:#C8102E}
+:focus-visible{outline:3px solid #C8102E;outline-offset:2px}
+.d{font-stretch:125%;font-weight:800;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;text-wrap:balance}
+.m{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+.wrap{max-width:1200px;margin:0 auto;padding-inline:24px;box-sizing:border-box}
+.tag{font-size:13px;font-weight:500;color:#001F5D;border:1px solid #C3CCDF;border-radius:3px;padding:5px 10px}
+.blueprint{background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:48px 48px}
+.row{display:flex;align-items:center;gap:14px;min-height:54px;padding:0 20px;border-top:1px solid rgba(255,255,255,.14);color:#fff;text-decoration:none;font-weight:500}
+.row:hover{background:rgba(255,255,255,.07);color:#fff}
+.brk{flex:none;width:30px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,.55);box-sizing:border-box;display:flex;justify-content:flex-end;padding:2px}
+.brk::after{content:"";width:10px;border-radius:1px;background:#fff}
+.fld{width:100%;box-sizing:border-box;min-height:48px;padding:11px 14px;border:1px solid #AAB5CC;border-radius:4px;background:#fff;color:#0B1530;font:inherit}
+input,select,textarea,button{font:inherit}
+@media(max-width:900px){.nav{display:none!important}}
+
+/* forms: the consent box, the hidden field only scripts fill, and what the page says back */
+.agree{display:flex;gap:12px;align-items:flex-start;font-size:14px;line-height:1.5;color:#3F4B66}
+.agree input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:#001F5D}
+.agree a{font-weight:600}
+.trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.msg{margin:0;padding:12px 14px;border-radius:4px;font-size:15px;font-weight:500}
+.msg[hidden]{display:none}
+.msg.good{background:#E9F4EC;color:#14532D;border:1px solid #A9D3B5}
+.msg.bad{background:#FDECEE;color:#8A0F22;border:1px solid #F0B4BC}
+.send{min-height:54px;border:0;border-radius:4px;background:#C8102E;color:#fff;font-weight:600;font-size:17px;cursor:pointer;padding:0 28px}
+.send:hover{background:#A80D26}
+.send[disabled]{opacity:.6;cursor:default}
+
+/* the text sign-up, privacy and terms pages */
+.band{background-color:#001F5D;color:#fff}
+.band .wrap{padding-block:64px;display:flex;flex-direction:column;gap:16px}
+.band h1{margin:0;font-size:clamp(30px,4.4vw,56px)}
+.band p{margin:0;font-size:19px;max-width:36em;color:#DCE3F2}
+.band .m{font-size:13px;color:#B9C4DD}
+.page .wrap{padding-block:64px}
+.cols{display:flex;flex-wrap:wrap;gap:56px;align-items:flex-start}
+.cols > *{min-width:0}
+.prose{max-width:44em}
+.prose h2{font-stretch:125%;font-weight:800;text-transform:uppercase;letter-spacing:.02em;line-height:1.1;color:#001F5D;font-size:22px;margin:44px 0 12px}
+.prose h2:first-child{margin-top:0}
+.prose p,.prose li{color:#2B3650;font-size:17px}
+.prose p{margin:0 0 14px}
+.prose ul{margin:0 0 14px;padding-left:22px}
+.prose li{margin-bottom:6px}
+.card{box-sizing:border-box;background:#F4F6FA;border:1px solid #D5DBE8;border-radius:6px;padding:32px;display:flex;flex-direction:column;gap:18px}
+.card label.lab{font-size:14px;font-weight:600;display:block;margin-bottom:6px}
+.card .hint{font-weight:400;color:#4A5670}
+.facts{margin:0;display:flex;flex-direction:column}
+.facts div{display:flex;gap:16px;padding:14px 0;border-top:1px solid #D5DBE8}
+.facts dt{flex:0 0 130px;font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;font-size:12px;color:#4A5670;padding-top:3px}
+.facts dd{margin:0;font-weight:500;min-width:0;overflow-wrap:anywhere}
+@media(max-width:560px){.facts div{flex-direction:column;gap:4px}.facts dt{flex:none}.card{padding:22px}}
+.shot{display:block;max-width:100%;height:auto;border:1px solid #D5DBE8;border-radius:6px}
+.foot-links a{color:#fff;text-decoration:none;padding-block:12px}
+.foot-links a:hover{color:#fff;text-decoration:underline}

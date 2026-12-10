@@ -144,8 +144,9 @@ export function NotifyPrefs({ onClose }) {
     <FormModal title="Notifications" onClose={onClose} initial={{ notify_email: s.profile.notify_email, notify_sms: s.profile.notify_sms, phone: s.profile.phone || '' }}
       onSave={async (v) => { await rpc('profile_notify_set', { p_email: !!v.notify_email, p_sms: !!v.notify_sms, p_phone: v.phone || '' }); await s.reload() }}
       fields={[{ key: 'notify_email', label: `Email me at ${s.user.email}`, type: 'checkbox' }, { key: 'notify_sms', label: 'Text me', type: 'checkbox' },
-        { key: 'phone', label: 'Mobile number', type: 'tel', hint: 'needed for texts; message and data rates may apply' }]}>
+        { key: 'phone', label: 'Mobile number', type: 'tel', hint: 'needed for texts' }]}>
       <p className="muted" style={{ marginTop: 0 }}>Everything also shows under the bell in the app. Choose how else you want to hear about new work orders, approvals and payments.</p>
+      <p className="small muted" style={{ marginTop: 0 }}>By ticking “Text me” you agree to get text messages from {s.company?.name || 'your company'} at the number below about work orders, schedules, approvals and payments. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Texts are optional; untick the box any time to stop them.</p>
     </FormModal>
   )
 }

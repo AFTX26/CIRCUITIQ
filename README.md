@@ -37,7 +37,7 @@ re-prices open work orders and sends them back to the crew.
 
 ## Setting it up
 
-1. **Database.** Create a Supabase project. Apply `supabase/migrations/*.sql` in order (0001 to 0010).
+1. **Database.** Create a Supabase project. Apply `supabase/migrations/*.sql` in order.
 2. **Sign-in emails.** In the Supabase project, set the site URL to the site's address (Authentication settings) so
    confirmation and password reset links come back to it. Keep "confirm email" on: invitations rely on it.
 3. **Site.** Deploy to Netlify (`netlify.toml` is included) with two environment variables from the Supabase project's
@@ -83,6 +83,23 @@ as function secrets in Supabase to connect the providers: `RESEND_API_KEY` and `
 `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` for texts. Until then messages are marked "Not sent" with
 the reason and everything still shows under the bell. `platform.site_url` and `platform.functions_url` hold the site
 address used in links and the project's functions address.
+
+### Permission to text
+
+A text only goes to a number that agreed to get texts from the company (`public.sms_consents`, migration 0067).
+Customers agree on the company's own text sign-up page, whose address is set under Settings, Company; crews and staff
+agree by ticking "Text me" under their own Notifications. Each record keeps the words the person agreed to. Replying
+STOP ends it (Twilio answers the STOP itself; the next send comes back as error 21610 and the record is closed), and
+the office can stop a number under Settings, Email and text. Signing links, reminders and texts from Messages skip or
+refuse a number that hasn't agreed, and offer to email the sign-up page instead.
+
+## The company's website
+
+`website/forged-electric/` is Forged Electrical's public site (myforgedelectric.com): plain pages, nothing to build,
+deployed as its own Netlify site with that folder as the base directory. Its two forms post straight to this database
+with the publishable key: the text sign-up (`sms_consent_submit`) and the bid request (`web_request_submit`), which
+becomes a lead and notifies the office. The pages at `/text-messages/`, `/privacy/` and `/terms/` are the ones the
+text messaging registration (A2P 10DLC) points at; keep their wording in step with what the system sends.
 
 ## Not in this release
 

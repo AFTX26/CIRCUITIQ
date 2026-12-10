@@ -28,13 +28,13 @@ begin
   perform t.as_user(l1); perform profile_notify_set(true, true, '(469) 555-0101');
 
   -- who can see the delivery log
-  perform t.ok((select count(*) from outbox) = 3, 'a crew lead sees their own messages');
+  perform t.ok((select count(*) from outbox where subject not like 'You''re signed up%') = 3 and (select count(*) from outbox where subject like 'You''re signed up%' and channel = 'sms') >= 1, 'a crew lead sees their own messages, the welcome text included');
   perform t.refused($q$select * from outbox_claim(5)$q$, 'a signed-in person can''t claim the queue');
   perform t.refused($q$select outbox_done(gen_random_uuid(), 'sent')$q$, 'a signed-in person can''t mark messages sent');
   perform t.refused($q$update outbox set status = 'sent'$q$, 'a signed-in person can''t edit the queue');
   perform t.refused($q$insert into outbox (company_id, channel, to_addr) select company_id, 'email', 'someone@else.test' from profiles limit 1$q$, 'a signed-in person can''t queue mail to anyone');
   perform t.as_user(m); perform t.ok((select count(*) from outbox) = 0, 'an employee sees nobody else''s messages');
-  perform t.as_user(o); perform t.ok((select count(*) from outbox) = 3, 'the owner sees the company''s delivery log');
+  perform t.as_user(o); perform t.ok((select count(*) from outbox where subject not like 'You''re signed up%') = 3, 'the owner sees the company''s delivery log');
   perform t.as_user(x); perform t.ok((select count(*) from outbox) = 0, 'another company sees none of it');
   perform t.as_anon(); perform t.refused($q$select count(*) from outbox$q$, 'a visitor can''t read the queue');
 

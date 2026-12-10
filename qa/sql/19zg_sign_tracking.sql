@@ -16,7 +16,10 @@ begin
     perform t.ok((j->>'reminder_days')::int = 3 and r->>'state' = 'not_sent' and r->>'title' = 'Tracking agreement' and r->>'customer' = 'Bluebonnet Homes' and r->>'open' = '/jobs/' || job || '?tab=contracts', 'a new link is listed as not sent, with its customer and where to open it');
     perform t.as_user(u_b); perform t.ok(not exists (select 1 from jsonb_array_elements(sign_tracking()->'rows') x where x->>'token' = tok), 'another company doesn''t see it');
 
-    perform t.as_user(u_p); perform sign_link_send(tok, 'bo@builder.test', '(214) 555-0142');
+    perform t.as_user(u_p); j := sign_link_send(tok, 'bo@builder.test', '(214) 555-0142');
+    perform t.as_admin(); perform t.ok((j->>'text_skipped')::boolean and (j->>'queued')::int = 1 and (select sent_to_phone is null and sent_to_email = 'bo@builder.test' from sign_links where token = tok), 'a number that hasn''t agreed to texts gets the email only, and the sender is told');
+    insert into sms_consents (company_id, phone, name, source, wording) values (co, '+12145550142', 'Bo Builder', 'web', 'Agreed on the website.'); update sign_links set sent_to_phone = '+12145550142' where token = tok;
+    perform t.as_user(u_p);
     select x into r from jsonb_array_elements(sign_tracking()->'rows') x where x->>'token' = tok; perform t.ok(r->>'state' = 'sent' and (r->>'send_count')::int = 1, 'once sent it reads as sent');
     perform t.as_admin(); select count(*) into n0 from outbox where company_id = co;
     perform t.ok(sign_remind_due() = 0 and (select count(*) = n0 from outbox where company_id = co), 'nothing is reminded before the days are up');

@@ -16,12 +16,23 @@ export function Messages() {
   const s = useSession(), toast = useToast(); const [sp, setSp] = useSearchParams(); const cid = sp.get('c') || ''
   const [tick, setTick] = useState(0), [find, setFind] = useState(''), [busy, setBusy] = useState(false)
   const [f, setF] = useState({ kind: 'email', to: '', subject: '', body: '', job_id: '' }); const set = (k) => (e) => setF((o) => ({ ...o, [k]: e.target.value }))
-  const { data, loading, error } = useLoad(async () => { const [m, customers] = await Promise.all([rpc('messages_list', { p_customer: cid || null }), q(db('customers').select('id, name').eq('active', true).order('name'))]); return { ...m, customers } }, [cid, tick])
+  const { data, loading, error } = useLoad(async () => {
+    const [m, customers] = await Promise.all([rpc('messages_list', { p_customer: cid || null }), q(db('customers').select('id, name').eq('active', true).order('name'))])
+    // which of this customer's numbers have agreed to texts (migration 0067)
+    const phones = m.customer ? [m.customer.phone, ...m.customer.contacts.map((k) => k.phone)].filter(Boolean) : []
+    const texts = m.customer && s.is('owner', 'pm', 'estimator', 'scheduler', 'accounting') ? await rpc('sms_consent_status', { p_phones: phones }) : { agreed: [], signup_url: '' }
+    return { ...m, customers, texts }
+  }, [cid, tick])
   if (loading && !data) return <Loading />
   if (error) return <Loading error={error} />
   const c = data.customer, sends = f.kind === 'email' || f.kind === 'sms'
   const open = (id) => { setSp(id ? { c: id } : {}, { replace: true }); setF({ kind: 'email', to: '', subject: '', body: '', job_id: '' }) }
   const send = async () => { setBusy(true); if (await act(toast, () => rpc('message_add', { p: { ...f, customer_id: cid } }), f.kind === 'email' ? 'Email on its way' : f.kind === 'sms' ? 'Text on its way' : 'Saved')) { setF((o) => ({ ...o, subject: '', body: '' })); setTick((t) => t + 1) } setBusy(false) }
+  const digits = (v) => String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')
+  const known = c ? [c.phone, ...c.contacts.map((k) => k.phone)].filter(Boolean) : []
+  // a number typed in that isn't one of the customer's own is checked when it's sent
+  const textTo = f.to.trim() || c?.phone || '', textOk = !!textTo && (data.texts.agreed.some((a) => digits(a) === digits(textTo)) || (!!f.to.trim() && !known.some((a) => digits(a) === digits(textTo))))
+  const invite = async () => { setBusy(true); if (await act(toast, () => rpc('sms_consent_invite', { p_email: c.email, p_customer: cid }), 'Sign-up form emailed')) setTick((t) => t + 1); setBusy(false) }
   const threads = data.threads.filter((t) => !find.trim() || t.name.toLowerCase().includes(find.trim().toLowerCase()))
   const addrs = c ? (f.kind === 'email' ? [c.email, ...c.contacts.map((k) => k.email)] : [c.phone, ...c.contacts.map((k) => k.phone)]).filter(Boolean) : []
   return (
@@ -51,8 +62,10 @@ export function Messages() {
               </div>
               {(f.kind === 'email' || f.kind === 'reply_email') && <Field label="Subject"><input className="input" value={f.subject} onChange={set('subject')} /></Field>}
               <Field label={sends ? 'Message' : f.kind === 'note' ? 'Note' : 'What was said'}><textarea className="input" rows={f.kind === 'sms' ? 3 : 5} value={f.body} onChange={set('body')} maxLength={f.kind === 'sms' ? 600 : 4000} /></Field>
-              <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}><span className="small muted">{f.kind === 'email' ? 'Signed with your name and the company’s. Replies go to the company’s email address, not here.' : f.kind === 'sms' ? 'Texts go out only once texting is connected under Settings, Email and text.' : 'Nothing is sent; this is for the record.'}</span>
-                <button className="btn primary" disabled={busy || !f.body.trim() || (f.kind === 'email' && !f.subject.trim())} onClick={send}>{f.kind === 'email' ? 'Send email' : f.kind === 'sms' ? 'Send text' : 'Save'}</button></div>
+              {f.kind === 'sms' && !textOk && <div className="callout small" role="status">{textTo ? `${textTo} hasn’t agreed to texts yet, so a text can’t go to it. ` : 'There’s no mobile number to text. '}
+                {!data.texts.signup_url ? 'Add your text sign-up page under Settings, Company, then email it to them.' : c.email ? <button type="button" className="link-btn" disabled={busy} onClick={invite}>Email them the text sign-up form</button> : `Send them your sign-up page: ${data.texts.signup_url}`}</div>}
+              <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}><span className="small muted">{f.kind === 'email' ? 'Signed with your name and the company’s. Replies go to the company’s email address, not here.' : f.kind === 'sms' ? 'Texts go only to numbers that agreed to them, once texting is connected under Settings, Email and text.' : 'Nothing is sent; this is for the record.'}</span>
+                <button className="btn primary" disabled={busy || !f.body.trim() || (f.kind === 'email' && !f.subject.trim()) || (f.kind === 'sms' && !textOk)} onClick={send}>{f.kind === 'email' ? 'Send email' : f.kind === 'sms' ? 'Send text' : 'Save'}</button></div>
             </div>}</>}
         </section>
       </div>

@@ -3,7 +3,7 @@ do $$
 declare bad text;
 begin
   select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('sign_get', 'sign_submit', 'portal_get', 'selection_get', 'selection_submit');
+  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('sign_get', 'sign_submit', 'portal_get', 'selection_get', 'selection_submit', 'sms_consent_submit', 'web_request_submit');
   perform t.ok(bad is null, 'visitors can call only the signing functions and the builder page' || coalesce(' (also: ' || bad || ')', ''));
   select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.proname like '\_%' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('_can_see_wo', '_file_ok');

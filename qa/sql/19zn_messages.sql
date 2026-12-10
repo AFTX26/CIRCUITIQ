@@ -18,6 +18,7 @@ begin
     perform t.refused(format($q$select message_add('{"customer_id":"%s","kind":"email","subject":"Hi","body":"Hello","to":"nope"}')$q$, cust), 'and a real address');
     perform t.refused(format($q$select message_add('{"customer_id":"%s","kind":"note","body":"x","job_id":"%s"}')$q$, cust, ojob), 'a message can''t be tied to another customer''s job');
     perform message_add(jsonb_build_object('customer_id', cust, 'kind', 'email', 'subject', 'Rough-in date', 'body', 'We start Monday.', 'job_id', job));
+    perform t.as_admin(); insert into sms_consents (company_id, phone, name, source, wording) values (co, '+12145550142', 'Bo Builder', 'web', 'Agreed on the website.'); perform t.as_user(u_p);
     perform message_add(jsonb_build_object('customer_id', cust, 'kind', 'sms', 'body', 'On our way.'));
     perform message_add(jsonb_build_object('customer_id', cust, 'kind', 'call_in', 'body', 'Bo called: wants two more cans in the den.'));
     perform message_add(jsonb_build_object('customer_id', cust, 'kind', 'note', 'body', 'Prefers texts after 3.'));

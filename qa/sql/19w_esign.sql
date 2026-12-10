@@ -18,7 +18,8 @@ begin
     perform t.refused(format($q$select sign_link_send(%L, '', '')$q$, tok), 'it needs an email address or a mobile number');
     perform t.refused(format($q$select sign_link_send(%L, 'not-an-email', null)$q$, tok), 'a bad email address is refused');
     perform t.refused(format($q$select sign_link_send(%L, null, '12')$q$, tok), 'and a bad phone number');
-    perform t.as_admin(); select count(*) into n from outbox;
+    perform t.as_user(u_p); perform t.refused(format($q$select sign_link_send(%L, null, '(214) 555-0142')$q$, tok), 'a text alone to a number that hasn''t agreed to texts is refused');
+    perform t.as_admin(); insert into sms_consents (company_id, phone, name, source, wording) values (co, '+12145550142', 'Bo Builder', 'web', 'Agreed on the website.'); select count(*) into n from outbox;
     perform t.as_user(u_p); j := sign_link_send(tok, ' Bo@Builder.test ', '(214) 555-0142', 'Call me with any questions.');
     perform t.ok((j->>'queued')::int = 2 and not (j->>'reminder')::boolean, 'the link is queued as an email and a text');
     perform t.as_admin();
