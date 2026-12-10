@@ -7,6 +7,12 @@ email, job, out = sys.argv[1], sys.argv[2], sys.argv[3]
 POINTER = """([type, id, pts]) => { const c = document.querySelector('.tw-canvas'), r = document.querySelector('.tw-page').getBoundingClientRect()
   const ev = (name, [fx, fy]) => new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: type, pointerId: id, isPrimary: true, buttons: name === 'pointerup' ? 0 : 1, clientX: r.left + r.width * fx, clientY: r.top + r.height * fy })
   const el = document.querySelector('.tw-page svg'); el.dispatchEvent(ev('pointerdown', pts[0])); for (const p of pts.slice(1)) el.dispatchEvent(ev('pointermove', p)); el.dispatchEvent(ev('pointerup', pts[pts.length - 1])) }"""
+PINCH = """async ([from, to]) => { const c = document.querySelector('.tw-canvas'), r = c.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, el = document.querySelector('.tw-page svg') || c
+  const ev = (name, id, off) => el.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, buttons: name === 'pointerup' ? 0 : 1, clientX: cx + off * r.width, clientY: cy }))
+  const frame = () => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)))
+  ev('pointerdown', 31, -from); ev('pointerdown', 32, from); await frame()
+  for (let i = 1; i <= 8; i++) { const o = from + (to - from) * i / 8; ev('pointermove', 31, -o); ev('pointermove', 32, o); await frame() }
+  ev('pointerup', 31, -to); ev('pointerup', 32, to); el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: cx, clientY: cy })) }"""
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
@@ -38,6 +44,13 @@ async def main():
         await pg.evaluate(POINTER, ['touch', 9, [[0.40, 0.40], [0.36, 0.36], [0.30, 0.30], [0.25, 0.25]]]); await pg.wait_for_timeout(700)
         assert await pg.locator('.tw-ink > polyline').count() == k + 1, 'a resting hand or finger draws nothing once the Pencil is in use'
         assert await pg.evaluate("document.querySelector('.tw-canvas').scrollLeft + document.querySelector('.tw-canvas').scrollTop") > s0, 'the finger moved the sheet'
+        # two fingers: spreading them zooms in about the pinch, closing them zooms out, and neither draws
+        z0 = int((await pg.inner_text('.tw-zoom span')).rstrip('%')); k2 = await pg.locator('.tw-ink > *').count()
+        await pg.evaluate(PINCH, [0.06, 0.20]); await pg.wait_for_timeout(500); z1 = int((await pg.inner_text('.tw-zoom span')).rstrip('%'))
+        assert z1 > z0 * 1.8, f'spreading two fingers zooms in ({z0}% to {z1}%)'
+        await pg.evaluate(PINCH, [0.20, 0.08]); await pg.wait_for_timeout(500); z2 = int((await pg.inner_text('.tw-zoom span')).rstrip('%'))
+        assert z2 < z1 * 0.6, f'closing them zooms out ({z1}% to {z2}%)'
+        assert await pg.locator('.tw-ink > *').count() == k2 and await pg.locator('[role=dialog]').count() == 0, 'a pinch draws nothing and opens nothing'
         await pg.reload(wait_until='networkidle'); await pg.wait_for_selector('.tw-page canvas', timeout=20000)
         await pg.wait_for_function(f"document.querySelectorAll('.tw-ink > *').length === {n0} + 4", timeout=10000)
         import os

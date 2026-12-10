@@ -65,6 +65,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const [calib, setCalib] = useState(null), [labelEdit, setLabelEdit] = useState(false), [itemEdit, setItemEdit] = useState(null), [busy, setBusy] = useState(false)
   const [zoneDraft, setZoneDraft] = useState(null), [zoneAsk, setZoneAsk] = useState(null), [find, setFind] = useState(null), [reviewAt, setReviewAt] = useState(null), [exporting, setExporting] = useState(false)
   const [ink, setInk] = useState([]), [inkColor, setInkColor] = useState(INK_COLORS[0][0]), [liveInk, setLive] = useState(null), [noteAt, setNoteAt] = useState(null); const stroke = useRef(null), penSeen = useRef(false)
+  const touches = useRef(new Map()), pinch = useRef(null), skipClick = useRef(false)   // two fingers on the sheet: pinch to zoom, and move it
   useEffect(() => { let on = true; rpc('takeoff_ink_list', { p_job: id }).then((r) => on && setInk(r || [])).catch(() => {}); return () => { on = false } }, [id])
   const wrap = useRef(null), canvas = useRef(null), undo = useRef([]), shift = useRef(false), pan = useRef(null), renderTask = useRef(null)
 
@@ -241,6 +242,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     return round([Math.max(0, Math.min(W, p[0])), Math.max(0, Math.min(H, p[1]))])
   }
   const onClick = (e) => {
+    if (skipClick.current) { skipClick.current = false; return }   // the finger lifted at the end of a pinch isn't a tap
     if (!can || !zoom || !e.target.closest('.tw-page') || pan.current?.moved) return
     if (tool === 'zone') return
     if (INK.includes(tool)) { if (tool === 'note') setNoteAt(rawPt(e)); return }
@@ -254,7 +256,15 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     if ((tool === 'length' || tool === 'calibrate') && next.points.length === 2) finishDraft(next); else setDraft(next)
   }
   const onDbl = () => { if (draft && (draft.kind === 'area' || draft.kind === 'perimeter')) finishDraft() }
-  const onDown = (e) => { if (tool === 'zone' && zoom && e.target.closest('.tw-page')) { const p = pt(e); setZoneDraft({ from: p, to: p }); return }
+  const twoFingers = () => { const [a, b] = [...touches.current.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+  const onDown = (e) => {
+    skipClick.current = false
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.current.size === 2 && zoom) { stroke.current = null; setLive(null); pan.current = null; setZoneDraft(null); setHover(null); pinch.current = { ...twoFingers(), z: zoom, busy: false }; return }
+      if (touches.current.size > 2) return
+    }
+    if (tool === 'zone' && zoom && e.target.closest('.tw-page')) { const p = pt(e); setZoneDraft({ from: p, to: p }); return }
     if (e.pointerType === 'pen') penSeen.current = true
     if ((tool === 'pen' || tool === 'highlight') && can && zoom) {
       // once a Pencil has been used, a finger moves the sheet instead of drawing, so a resting hand leaves no marks
@@ -264,6 +274,16 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     }
     if (tool === 'select' && !e.target.closest('.tw-shape')) pan.current = { x: e.clientX, y: e.clientY, l: wrap.current.scrollLeft, t: wrap.current.scrollTop, moved: false }; else pan.current = null }
   const onMove = (e) => {
+    if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pinch.current) {
+      const g = pinch.current, el = wrap.current; if (touches.current.size < 2 || g.busy || !el) return
+      const now = twoFingers(), r = el.getBoundingClientRect(), nz = Math.max(0.05, Math.min(8, g.z * now.d / g.d))
+      // keep the spot that was between the fingers under them: that zooms about the pinch and lets two fingers drag the sheet
+      const px = (el.scrollLeft + g.x - r.left - 16) / zoom, py = (el.scrollTop + g.y - r.top - 16) / zoom
+      g.busy = true; g.x = now.x; g.y = now.y; g.d = now.d; g.z = nz; setZoom(nz)
+      requestAnimationFrame(() => { el.scrollLeft = px * nz + 16 - (now.x - r.left); el.scrollTop = py * nz + 16 - (now.y - r.top); g.busy = false })
+      return
+    }
     if (stroke.current) {
       if (e.pointerId !== stroke.current.id) return
       const pts = stroke.current.pts
@@ -276,6 +296,8 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
     if (draft && zoom && e.target.closest('.tw-page')) setHover(pt(e))
   }
   const onUp = (e) => {
+    if (e?.pointerType === 'touch') touches.current.delete(e.pointerId)
+    if (pinch.current) { if (touches.current.size < 2) { pinch.current = null; skipClick.current = true } return }
     if (stroke.current) { const s = stroke.current; if (e && e.pointerId !== s.id) return; stroke.current = null; setLive(null)
       const pts = thin(s.pts, 0.35 / zoom); if (pts.length >= 2) saveInk({ kind: tool === 'highlight' ? 'highlight' : 'pen', color: inkColor, points: pts }); return }
     if (!zoneDraft) return; const z = boxOf(zoneDraft.from, zoneDraft.to); setZoneDraft(null); if (z.w > 12 && z.h > 12) setZoneAsk(z); else toast('Drag a box around the detail.') }
