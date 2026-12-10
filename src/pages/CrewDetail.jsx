@@ -82,7 +82,7 @@ export function CrewDetail() {
         <div className="card-head"><h2>Documents</h2>{canWrite && <button className="btn small" onClick={() => setDlg('doc')}>{Icon.plus}Add a document</button>}</div>
         <Crud compact table="crew_documents" where={(b) => b.eq('crew_id', id)} order="created_at" noun="document" canWrite={false} canDelete={canWrite} reloadKey={tick} onChange={bump}
           empty="The crew lead uploads the W-9 and insurance certificate in the crew portal, or add them here."
-          columns={[{ label: 'Document', render: (r) => <button className="link-btn" onClick={() => act(toast, () => openFile(r.path))}>{DOC_KINDS[r.kind]}: {r.name}</button> },
+          columns={[{ label: 'Document', render: (r) => (canWrite ? <button className="link-btn" onClick={() => act(toast, () => openFile(r.path))}>{DOC_KINDS[r.kind]}: {r.name}</button> : <span>{DOC_KINDS[r.kind]}: {r.name}</span>) },
             { label: 'Expires', render: (r) => (r.expires_on ? <span className={r.expires_on < today ? 'bad' : ''}>{fmtDate(r.expires_on)}</span> : '') }, { label: 'Status', render: (r) => <>{cell.pill('status', DOC_ST)(r)}{r.review_note && <div className="small muted">{r.review_note}</div>}</> }, { label: 'Added', render: cell.date('created_at') }]}
           rowActions={(r) => canWrite && r.status === 'submitted' && <><button className="btn small good" onClick={() => review(r, 'approved')}>Approve</button> <button className="btn small" onClick={() => review(r, 'rejected')}>Reject</button></>} />
       </div>
