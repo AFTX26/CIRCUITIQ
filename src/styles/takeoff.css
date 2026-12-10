@@ -129,3 +129,11 @@
 .tw-sug.cur .tw-sug-shape.open { fill: none; }
 .tw-rev { font-style: normal; font-size: 10px; font-weight: 700; margin-left: 6px; padding: 1px 5px; border-radius: 999px; background: #E0EAFF; color: #1D4ED8; vertical-align: middle; } .tw-rev.old { background: #FEE4E2; color: #B42318; }
 .tw-revbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; } .tw-revbox ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; } .tw-revbox li { display: flex; justify-content: space-between; gap: 8px; }
+
+/* Markup: pen, highlighter, notes, eraser */
+.tw-sep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 4px; }
+.tw-swatches { display: inline-flex; gap: 6px; align-items: center; margin-left: 6px; }
+.tw-swatches button { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; }
+.tw-swatches button.on { box-shadow: 0 0 0 2px var(--blue); }
+.tw-canvas.tool-pen, .tw-canvas.tool-highlight, .tw-canvas.tool-note { cursor: crosshair; }
+.tw-ink.erasing > * { cursor: pointer; } .tw-ink.erasing > polyline { pointer-events: stroke; } .tw-ink.erasing > *:hover { opacity: .45; }

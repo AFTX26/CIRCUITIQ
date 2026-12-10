@@ -7,7 +7,7 @@ const hex = (c, rgb) => { const n = parseInt(String(c || '#1F6FEB').slice(1), 16
 // Helvetica only knows Latin-1 (WinAnsi); swap anything else so a label never stops the export.
 const latin = (s) => String(s ?? '').replace(/[−–—]/g, '-').replace(/[·•]/g, '|').replace(/[‘’′]/g, "'").replace(/[“”″]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
 
-export async function markedPdf({ file, sheets, marks: all, items, pdfjs }) {
+export async function markedPdf({ file, sheets, marks: all, items, pdfjs, ink: inkAll = [] }) {
   const marks = accepted(all)
   const res = await fetch(await fileUrl(file.path, 600))
   if (!res.ok) throw new Error('Couldn’t download the plans.')
@@ -21,7 +21,8 @@ export async function markedPdf({ file, sheets, marks: all, items, pdfjs }) {
   let drawn = 0
   for (const sheet of sheets.filter((s) => s.file_path === file.path && s.id)) {
     const sm = marks.filter((m) => m.sheet_id === sheet.id && itemById[m.item_id]), page = pages[sheet.page - 1]
-    if (!sm.length || !page) continue
+    const si = inkAll.filter((k) => k.sheet_id === sheet.id)
+    if ((!sm.length && !si.length) || !page) continue
     const pg = await src.getPage(sheet.page), vp = pg.getViewport({ scale: 1 })
     const big = Math.max(vp.width, vp.height), to = (p) => vp.convertToPdfPoint(p[0], p[1]), rot = P.degrees(((pg.rotate ?? 0) % 360 + 360) % 360)
     const path = (pts, close) => pts.map((p, i) => { const [x, y] = to(p); return `${i ? 'L' : 'M'}${x.toFixed(2)} ${(-y).toFixed(2)}` }).join(' ') + (close ? ' Z' : '')
@@ -44,6 +45,12 @@ export async function markedPdf({ file, sheets, marks: all, items, pdfjs }) {
         if (v) halo(fmtFeet(v.lf), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - fs], c)
       }
     }
+    // Markup: pen and highlighter strokes, then notes.
+    for (const k of si.filter((x) => x.kind !== 'note')) page.drawSvgPath(path(k.points, false), { x: 0, y: 0, borderColor: hex(k.color, P.rgb), borderWidth: big / (k.kind === 'highlight' ? 90 : 700), borderOpacity: k.kind === 'highlight' ? 0.35 : 1, borderLineCap: P.LineCapStyle.Round })
+    for (const k of si.filter((x) => x.kind === 'note')) { const nf = big / 70, t = latin(k.body.length > 44 ? `${k.body.slice(0, 43)}...` : k.body), w = bold.widthOfTextAtSize(t, nf) + nf, [x, y] = k.points[0]
+      page.drawSvgPath(path([[x, y - nf * 1.1], [x + w, y - nf * 1.1], [x + w, y + nf * 0.5], [x, y + nf * 0.5]], true), { x: 0, y: 0, color: P.rgb(1, 0.98, 0.92), opacity: 0.95, borderColor: hex(k.color, P.rgb), borderWidth: nf * 0.08 })
+      text(t, [x + nf * 0.5, y - nf * 0.35], { size: nf, color: hex(k.color, P.rgb), f: bold, center: false }) }
+    if (!sm.length) { drawn++; continue }
     // Legend: what's on this sheet, top left of the page as it's shown.
     const t = totals(sm, [sheet], items)
     const rows = items.filter((i) => t[i.id]?.marks).map((i) => ({ i, q: t[i.id].sheetResults[sheet.id] || quantity(i, { count: 0, lf: 0, sf: 0 }) }))
@@ -55,7 +62,7 @@ export async function markedPdf({ file, sheets, marks: all, items, pdfjs }) {
     rows.forEach(({ i }, k) => { const cy = y0 + pad + lh * (k + 1.4); const [x, y] = to([x0 + pad + fs * 0.45, cy]); page.drawCircle({ x, y, size: fs * 0.42, color: hex(i.color, P.rgb) }); text(lines[k], [x0 + pad + fs * 1.4, cy], { center: false }) })
     drawn++
   }
-  if (!drawn) throw new Error('Nothing is measured on this plan set yet.')
+  if (!drawn) throw new Error('Nothing is measured or marked up on this plan set yet.')
   const name = `${String(file.name || 'Plans').replace(/\.pdf$/i, '')} - takeoff ${new Date().toISOString().slice(0, 10)}.pdf`
   return new File([await out.save()], name, { type: 'application/pdf' })
 }

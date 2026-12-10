@@ -15,11 +15,19 @@ import { useSession } from '../lib/session'
 import '../styles/takeoff.css'
 
 const TOOLS = [['select', 'Select', 'V'], ['count', 'Count', 'C'], ['area', 'Area', 'A'], ['length', 'Distance', 'D'], ['perimeter', 'Perimeter', 'P']]
+// Markup: drawn on the sheet with an Apple Pencil, a finger or a mouse. It measures nothing.
+const INK_TOOLS = [['pen', 'Pen', 'N'], ['highlight', 'Highlighter', 'H'], ['note', 'Note', 'T'], ['erase', 'Eraser', 'E']]
+const INK = INK_TOOLS.map(([k]) => k), INK_COLORS = [['#D92D20', 'Red'], ['#1570EF', 'Blue'], ['#079455', 'Green'], ['#101828', 'Black']]
+const INK_HINT = { pen: 'Draw on the sheet. With an Apple Pencil, your finger moves the sheet.', highlight: 'Drag across what you want to highlight.', note: 'Tap where the note goes.', erase: 'Tap a stroke or a note to erase it.' }
+// Fewer points, same shape: drop any point that sits within `tol` of the line between its neighbours.
+const thin = (pts, tol) => { if (pts.length < 3) return pts; const out = [pts[0]]; for (let i = 1; i < pts.length - 1; i++) { const a = out[out.length - 1], b = pts[i], c = pts[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; if (Math.abs((c[0] - a[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (c[1] - a[1])) / L > tol || Math.hypot(b[0] - a[0], b[1] - a[1]) > tol * 40) out.push(b) } out.push(pts[pts.length - 1]); return out }
 const ico = (d, extra) => <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">{d}{extra}</svg>
 const TOOL_ICON = {
   select: ico(<path d="M4 3l11 6-5 1.5L8 16z" />), count: ico(<><circle cx="6" cy="6" r="2.6" /><circle cx="14" cy="7" r="2.6" /><circle cx="9" cy="14" r="2.6" /></>),
   area: ico(<path d="M3 6l7-3 7 5-2 9H5z" fill="currentColor" fillOpacity=".15" />), length: ico(<><path d="M3 15L17 5" /><path d="M3 12v6M17 2v6" /></>),
   perimeter: ico(<path d="M3 16l3-10 6 3 5-6" />),
+  pen: ico(<path d="M3 17l1-4L14 3l3 3L7 16z" />), highlight: ico(<><path d="M4 14l8-9 3 3-8 9H4z" fill="currentColor" fillOpacity=".25" /><path d="M3 18h14" /></>),
+  note: ico(<><path d="M4 4h12v9l-3 3H4z" /><path d="M7 8h6M7 11h4" /></>), erase: ico(<><path d="M8 16l-4-4 8-8 5 5-7 7z" /><path d="M8 16h9" /></>),
 }
 const ROOF = { living: 'Living area', garage: 'Garage', porch: 'Porch', patio: 'Patio', other: 'Other under roof' }
 const sheetName = (s) => s?.sheet_no || `Page ${s?.page}`
@@ -56,6 +64,8 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const [sel, setSel] = useState(null), [hidden, setHidden] = useState({}), [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 900), [rightOpen, setRightOpen] = useState(() => window.innerWidth > 900)
   const [calib, setCalib] = useState(null), [labelEdit, setLabelEdit] = useState(false), [itemEdit, setItemEdit] = useState(null), [busy, setBusy] = useState(false)
   const [zoneDraft, setZoneDraft] = useState(null), [zoneAsk, setZoneAsk] = useState(null), [find, setFind] = useState(null), [reviewAt, setReviewAt] = useState(null), [exporting, setExporting] = useState(false)
+  const [ink, setInk] = useState([]), [inkColor, setInkColor] = useState(INK_COLORS[0][0]), [liveInk, setLive] = useState(null), [noteAt, setNoteAt] = useState(null); const stroke = useRef(null), penSeen = useRef(false)
+  useEffect(() => { let on = true; rpc('takeoff_ink_list', { p_job: id }).then((r) => on && setInk(r || [])).catch(() => {}); return () => { on = false } }, [id])
   const wrap = useRef(null), canvas = useRef(null), undo = useRef([]), shift = useRef(false), pan = useRef(null), renderTask = useRef(null)
 
   // ---------------------------------------------------------------- the plan
@@ -144,6 +154,14 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const roof = Object.keys(ROOF).map((k) => [k, Math.round(live.filter((i) => i.roof_part === k).reduce((n, i) => n + (jobTotals[i.id]?.result.unit === 'SF' ? jobTotals[i.id].result.qty : 0), 0))])
   const roofTotal = roof.reduce((n, [, v]) => n + v, 0)
   const ensureSheet = async () => sheet?.id || saveSheet({ page_w: W, page_h: H })
+  const sheetInk = sheet?.id ? ink.filter((k) => k.sheet_id === sheet.id) : []
+  const saveInk = async (k) => {
+    try { const sid = await ensureSheet(); if (!sid) return null
+      const kid = await rpc('takeoff_ink_save', { p: { ...k, sheet_id: sid } }); setInk((all) => [...all, { id: kid, sheet_id: sid, body: '', ...k }]); undo.current.push({ ink: kid }); return kid
+    } catch (e) { toast(e.message, 'bad'); return null }
+  }
+  const eraseInk = async (ids) => { if (await act(toast, () => rpc('takeoff_ink_delete', { p_ids: ids }))) setInk((all) => all.filter((x) => !ids.includes(x.id))) }
+  const rawPt = (e) => { const r = wrap.current.querySelector('.tw-page').getBoundingClientRect(); return [Number(Math.max(0, Math.min(W, (e.clientX - r.left) / zoom)).toFixed(1)), Number(Math.max(0, Math.min(H, (e.clientY - r.top) / zoom)).toFixed(1))] }
   const saveMark = async (m) => {
     try {
       const sid = m.sheet_id || await ensureSheet(); if (!sid) return null
@@ -171,6 +189,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const doUndo = async () => {
     if (draft?.points.length) return setDraft({ ...draft, points: draft.points.slice(0, -1) })
     const u = undo.current.pop(); if (!u) return toast('Nothing to undo.')
+    if (u.ink) return eraseInk([u.ink])
     if (u.points) await saveMark({ id: u.id, points: u.points }); else await removeMark(u.id)
     return null
   }
@@ -204,7 +223,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const exportPdf = async () => {
     setExporting(true)
     try {
-      const f = await markedPdf({ file, sheets, marks, items, pdfjs })
+      const f = await markedPdf({ file, sheets, marks, items, pdfjs, ink })
       const url = URL.createObjectURL(f); Object.assign(document.createElement('a'), { href: url, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 4000)
       let saved = false
       if (data.can_items) try { const up = await uploadFile(`${session.company.id}/${data.lead ? 'leads' : 'jobs'}/${id}`, f); await q(data.lead ? db('lead_files').insert({ lead_id: id, kind: 'doc', ...up }) : db('job_files').insert({ job_id: id, kind: 'doc', ...up })); saved = true } catch { /* too big or not allowed: the download is still theirs */ }
@@ -224,6 +243,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   const onClick = (e) => {
     if (!can || !zoom || !e.target.closest('.tw-page') || pan.current?.moved) return
     if (tool === 'zone') return
+    if (INK.includes(tool)) { if (tool === 'note') setNoteAt(rawPt(e)); return }
     if (find) { if (!find.busy) setFind({ ...find, at: pt(e) }); return }
     if (tool === 'select') { if (!e.target.closest('.tw-shape')) setSel(null); return }
     const p = pt(e)
@@ -235,18 +255,35 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
   }
   const onDbl = () => { if (draft && (draft.kind === 'area' || draft.kind === 'perimeter')) finishDraft() }
   const onDown = (e) => { if (tool === 'zone' && zoom && e.target.closest('.tw-page')) { const p = pt(e); setZoneDraft({ from: p, to: p }); return }
+    if (e.pointerType === 'pen') penSeen.current = true
+    if ((tool === 'pen' || tool === 'highlight') && can && zoom) {
+      // once a Pencil has been used, a finger moves the sheet instead of drawing, so a resting hand leaves no marks
+      if (e.pointerType === 'touch' && penSeen.current) { pan.current = { x: e.clientX, y: e.clientY, l: wrap.current.scrollLeft, t: wrap.current.scrollTop, moved: false }; return }
+      if (!e.target.closest('.tw-page')) return
+      pan.current = null; stroke.current = { id: e.pointerId, pts: [rawPt(e)] }; try { e.currentTarget.setPointerCapture?.(e.pointerId) } catch { /* not a capturable pointer */ } setLive(stroke.current.pts); return
+    }
     if (tool === 'select' && !e.target.closest('.tw-shape')) pan.current = { x: e.clientX, y: e.clientY, l: wrap.current.scrollLeft, t: wrap.current.scrollTop, moved: false }; else pan.current = null }
   const onMove = (e) => {
+    if (stroke.current) {
+      if (e.pointerId !== stroke.current.id) return
+      const pts = stroke.current.pts
+      const many = e.nativeEvent?.getCoalescedEvents?.() || []   // every sample the Pencil took since the last frame, when the browser has them
+      for (const ev of many.length ? many : [e]) { const p = rawPt(ev), last = pts[pts.length - 1]; if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 0.8 / zoom && pts.length < 2900) pts.push(p) }
+      setLive([...pts]); return
+    }
     if (zoneDraft && e.buttons && e.target.closest('.tw-page')) { setZoneDraft({ ...zoneDraft, to: pt(e) }); return }
     if (pan.current && e.buttons) { const dx = e.clientX - pan.current.x, dy = e.clientY - pan.current.y; if (Math.abs(dx) + Math.abs(dy) > 4) pan.current.moved = true; wrap.current.scrollLeft = pan.current.l - dx; wrap.current.scrollTop = pan.current.t - dy; return }
     if (draft && zoom && e.target.closest('.tw-page')) setHover(pt(e))
   }
-  const onUp = () => { if (!zoneDraft) return; const z = boxOf(zoneDraft.from, zoneDraft.to); setZoneDraft(null); if (z.w > 12 && z.h > 12) setZoneAsk(z); else toast('Drag a box around the detail.') }
+  const onUp = (e) => {
+    if (stroke.current) { const s = stroke.current; if (e && e.pointerId !== s.id) return; stroke.current = null; setLive(null)
+      const pts = thin(s.pts, 0.35 / zoom); if (pts.length >= 2) saveInk({ kind: tool === 'highlight' ? 'highlight' : 'pen', color: inkColor, points: pts }); return }
+    if (!zoneDraft) return; const z = boxOf(zoneDraft.from, zoneDraft.to); setZoneDraft(null); if (z.w > 12 && z.h > 12) setZoneAsk(z); else toast('Drag a box around the detail.') }
   useEffect(() => {
     const down = (e) => {
       if (e.key === 'Shift') shift.current = true
       if (e.target.closest?.('input, textarea, select, [role=dialog]')) return
-      const t = TOOLS.find(([, , k]) => k.toLowerCase() === e.key.toLowerCase())
+      const t = [...TOOLS, ...INK_TOOLS].find(([, , k]) => k.toLowerCase() === e.key.toLowerCase())
       if (reviewAt && can && e.key.toLowerCase() === 'a') decide([reviewAt], true)
       else if (t && can && !e.ctrlKey && !e.metaKey) pickTool(t[0])
       else if (e.key === 'Escape') { setDraft(null); setHover(null); setSel(null); setFind(null); setZoneDraft(null); if (tool === 'calibrate' || tool === 'zone') setTool('select') }
@@ -340,6 +377,9 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
         </div>
         {can && <div className="tw-tools" role="toolbar" aria-label="Takeoff tools">
           {TOOLS.map(([k, l, key]) => <button key={k} className={`tw-tool ${tool === k ? 'on' : ''}`} onClick={() => pickTool(k)} title={`${l} (${key})`} aria-pressed={tool === k}>{TOOL_ICON[k]}<span>{l}</span></button>)}
+          <span className="tw-sep" aria-hidden="true" />
+          {INK_TOOLS.map(([k, l, key]) => <button key={k} className={`tw-tool ink ${tool === k ? 'on' : ''}`} onClick={() => pickTool(k)} title={`${l} (${key})`} aria-pressed={tool === k}>{TOOL_ICON[k]}<span>{l}</span></button>)}
+          {['pen', 'highlight', 'note'].includes(tool) && <span className="tw-swatches" role="group" aria-label="Markup color">{INK_COLORS.map(([c, n]) => <button key={c} type="button" className={inkColor === c ? 'on' : ''} style={{ background: c }} aria-label={n} aria-pressed={inkColor === c} onClick={() => setInkColor(c)} />)}</span>}
         </div>}
         <div className="tw-right">
           {can && sheet && <ScaleButton sheet={sheet} paper={paper} onCalibrate={startCalibrate} onZone={() => { pickTool('zone'); toast('Drag a box around the detail') }} onPreset={(s) => saveSheet({ scale: s.scale, scale_label: s.label, scale_method: 'preset' }, `Scale set to ${s.label}`)} />}
@@ -364,7 +404,7 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
           </aside>)}
 
         <div className="tw-stage">
-          <main className={`tw-canvas tool-${find ? 'count' : tool}${can ? '' : ' view-only'}`} ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onClick={onClick} onDoubleClick={onDbl}>
+          <main className={`tw-canvas tool-${find ? 'count' : tool}${can ? '' : ' view-only'}`} ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onClick={onClick} onDoubleClick={onDbl}>
             {docErr ? <div className="tw-msg">{docErr}</div> : !doc || !sheet || !zoom ? <div className="tw-msg">Opening the plans…</div> : (
               <div className="tw-page" style={{ width: W * zoom, height: H * zoom }}>
                 <canvas ref={canvas} style={{ width: W * zoom, height: H * zoom }} />
@@ -373,6 +413,12 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
                   {zoneDraft && (() => { const z = boxOf(zoneDraft.from, zoneDraft.to); return <rect x={z.x} y={z.y} width={z.w} height={z.h} className="tw-zone" strokeWidth={sw} /> })()}
                   {find && <rect x={find.at[0] - find.box / 2} y={find.at[1] - find.box / 2} width={find.box} height={find.box} className="tw-find-box" strokeWidth={sw * 1.2} strokeDasharray={`${5 / zoom} ${3 / zoom}`} pointerEvents="none" />}
                   {sheetMarks.filter((m) => m.kind === 'area').map(drawMark)}{sheetMarks.filter((m) => m.kind !== 'area' && m.kind !== 'count').map(drawMark)}{sheetMarks.filter((m) => m.kind === 'count').map(drawMark)}
+                  <g className={`tw-ink${tool === 'erase' && can ? ' erasing' : ''}`} pointerEvents={tool === 'erase' && can ? 'auto' : 'none'}>
+                    {sheetInk.map((k) => { const gone = tool === 'erase' && can ? (e) => { e.stopPropagation(); eraseInk([k.id]) } : undefined, nf = Math.max(W, H) / 70
+                      if (k.kind === 'note') { const [x, y] = k.points[0], w = Math.min(k.body.length, 44) * nf * 0.56 + nf; return <g key={k.id} onClick={gone}><title>{`${k.body} (${k.by || 'note'})`}</title><rect x={x} y={y - nf * 1.1} width={w} height={nf * 1.6} rx={nf * 0.25} fill="#FFFBEB" stroke={k.color} strokeWidth={nf * 0.08} /><text x={x + nf * 0.5} y={y} fontSize={nf} fill={k.color} fontWeight="600">{k.body.length > 44 ? `${k.body.slice(0, 43)}…` : k.body}</text></g> }
+                      return <polyline key={k.id} onClick={gone} points={k.points.map((p) => p.join(',')).join(' ')} fill="none" stroke={k.color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={Math.max(W, H) / (k.kind === 'highlight' ? 90 : 700)} strokeOpacity={k.kind === 'highlight' ? 0.35 : 1} /> })}
+                    {liveInk && liveInk.length > 1 && <polyline points={liveInk.map((p) => p.join(',')).join(' ')} fill="none" stroke={inkColor} strokeLinecap="round" strokeLinejoin="round" strokeWidth={Math.max(W, H) / (tool === 'highlight' ? 90 : 700)} strokeOpacity={tool === 'highlight' ? 0.35 : 1} />}
+                  </g>
                   {draft && draftPts.length > 0 && <g pointerEvents="none">
                     {draft.kind === 'area' && draftPts.length > 2 ? <polygon points={draftPts.map((p) => p.join(',')).join(' ')} fill={dc} fillOpacity=".15" stroke={dc} strokeWidth={sw} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />
                       : <polyline points={draftPts.map((p) => p.join(',')).join(' ')} fill="none" stroke={dc} strokeWidth={sw * 1.4} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />}
@@ -388,7 +434,8 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
             <p className="small" style={{ margin: 0 }}>{find.busy ? 'Looking over the whole sheet…' : 'The dashed box should hold one whole symbol. Click a clean one on the plan to use it instead.'}</p>
             {!find.busy && <div className="tw-find-row"><span className="small">Box</span><button type="button" className="icon-btn" aria-label="Smaller box" disabled={find.box <= 8} onClick={() => setFind({ ...find, box: Math.max(8, find.box - 4) })}>−</button><span className="small tw-find-size">{find.box} pt</span><button type="button" className="icon-btn" aria-label="Bigger box" disabled={find.box >= 120} onClick={() => setFind({ ...find, box: Math.min(120, find.box + 4) })}>+</button></div>}
             <div className="tw-find-row"><button type="button" className="btn small primary" disabled={find.busy} onClick={runFind}>{find.busy ? 'Looking…' : 'Find'}</button><button type="button" className="btn small ghost" disabled={find.busy} onClick={() => setFind(null)}>Cancel</button><span className="small faint">The title block and symbol legends are skipped.</span></div></div>}
-          {can && tool !== 'select' && !find && <div className="tw-hint">{tool === 'calibrate' ? 'Click two points a known distance apart (a dimension string or a door width).' : tool === 'zone' ? 'Drag a box around the detail drawn at a different scale.' : `${KINDS[tool].verb}.${tool !== 'count' ? ' Shift keeps lines straight; Backspace takes back a point.' : ''}`}
+          {can && INK.includes(tool) && <div className="tw-hint">{INK_HINT[tool]} Markup doesn’t change any quantity.{sheetInk.length > 0 && tool === 'erase' && <> <button className="link-btn" onClick={async () => { if (await askConfirm({ title: 'Erase all markup on this sheet?', message: `${sheetInk.length} stroke${sheetInk.length === 1 ? '' : 's'} and notes. The measurements stay.`, confirmLabel: 'Erase it all', danger: true })) eraseInk(sheetInk.map((k) => k.id)) }}>Erase everything on this sheet</button></>}</div>}
+          {can && tool !== 'select' && !INK.includes(tool) && !find && <div className="tw-hint">{tool === 'calibrate' ? 'Click two points a known distance apart (a dimension string or a door width).' : tool === 'zone' ? 'Drag a box around the detail drawn at a different scale.' : `${KINDS[tool].verb}.${tool !== 'count' ? ' Shift keeps lines straight; Backspace takes back a point.' : ''}`}
             {tool !== 'calibrate' && tool !== 'zone' && <> Measuring: <b>{itemFor(tool)?.name || 'no item yet'}</b></>}{draftNow() && <> · <b>{draftNow()}</b></>}
             {draft && (draft.kind === 'area' || draft.kind === 'perimeter') && draft.points.length >= minPts[draft.kind] && <> <button className="link-btn" onClick={() => finishDraft()}>Finish</button></>}</div>}
         </div>
@@ -415,10 +462,11 @@ function Workspace({ id, data, back, sheets, setSheets, marks, setMarks, items, 
               {data.lead && data.can_items && roofTotal > 0 && <button className="btn small primary" disabled={busy} onClick={toEstimate}>Put these in the draft estimate</button>}
             </div>
             <button className="btn small" disabled={!used.length} onClick={downloadCsv}>{Icon.download}Download the spreadsheet</button>
-            <button className="btn small" disabled={!used.length || exporting} onClick={exportPdf}>{Icon.file}{exporting ? 'Drawing the plans…' : 'Marked-up plans (PDF)'}</button>
+            <button className="btn small" disabled={(!used.length && !ink.length) || exporting} onClick={exportPdf}>{Icon.file}{exporting ? 'Drawing the plans…' : 'Marked-up plans (PDF)'}</button>
           </aside>)}
       </div>
 
+      {noteAt && <NoteModal onClose={() => setNoteAt(null)} onSave={async (body) => { const at = noteAt; setNoteAt(null); await saveInk({ kind: 'note', color: inkColor, points: [at], body }) }} />}
       {calib && <CalibModal onClose={() => { setCalib(null); setTool('select') }} onSet={async (ft) => { const d = dist(calib[0], calib[1]); if (await saveSheet({ scale: ft / d, scale_label: `Calibrated (${fmtFeet(ft)})`, scale_method: 'calibrated' }, 'Scale calibrated for this sheet')) { setCalib(null); setTool('select') } }} />}
       {zoneAsk && sheet && <ZoneModal sheet={sheet} onClose={() => { setZoneAsk(null); setTool('select') }} onSave={async (sc) => { if (await saveSheet({ zones: [...(sheet.zones || []), { ...zoneAsk, scale: sc.scale, label: sc.label }] }, `Detail set to ${sc.label}`)) { setZoneAsk(null); setTool('select') } }}
         onRemove={(i) => saveSheet({ zones: (sheet.zones || []).filter((_, k) => k !== i) }, 'Detail removed')} />}
@@ -477,6 +525,14 @@ function ScaleButton({ sheet, paper, onPreset, onCalibrate, onZone }) {
     </div>)
 }
 
+function NoteModal({ onClose, onSave }) {
+  const [v, setV] = useState('')
+  return (
+    <Modal title="Note on the sheet" onClose={onClose} footer={<button className="btn primary" disabled={!v.trim()} onClick={() => onSave(v.trim())}>Put it on the sheet</button>}>
+      <Field label="Note"><input className="input" autoFocus value={v} maxLength={300} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && v.trim()) onSave(v.trim()) }} placeholder="Move the panel to this wall" /></Field>
+    </Modal>
+  )
+}
 function CalibModal({ onClose, onSet }) {
   const [val, setVal] = useState(''); const ft = parseFeet(val)
   return (
