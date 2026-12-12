@@ -669,11 +669,13 @@ describe('projects: a lead worked as a project, and the job tabs', () => {
     await waitFor(() => expect(sd.querySelectorAll('input[type=date]').length).toBe(2)); fireEvent.change(sd.querySelectorAll('input[type=date]')[1], { target: { value: '2031-07-18' } })
     fireEvent.change(sd.querySelector('input[placeholder^="Pull wire"]'), { target: { value: 'Run test' } }); await waitFor(() => expect(sd.textContent).toContain('Schedule 10 days')); click(sd, 'Schedule 10 days')
     await waitFor(async () => expect((await one("select count(*)::int as n, count(distinct series_id)::int as s from schedule_items where task = 'Run test'"))).toEqual({ n: 10, s: 1 }))
-    await admin("update schedule_items set work_date = (now() at time zone 'America/Chicago')::date + 1 where task = 'Run test' and work_date = '2031-07-07'")   // bring the run's first day into this week to click it
+    // bring the run's first day into this week, next to today, to click it: tomorrow, or yesterday on a Saturday, when tomorrow starts next week
+    const sat = (await one("select extract(dow from (now() at time zone 'America/Chicago')::date)::int as d")).d === 6
+    await admin(`update schedule_items set work_date = (now() at time zone 'America/Chicago')::date ${sat ? '- 1' : '+ 1'} where task = 'Run test' and work_date = '2031-07-07'`)
     click(cal, 'Month'); click(cal, 'Week'); await shows(v, 'Run test')
     fireEvent.click([...cal.querySelectorAll('.sb-bar')].find((b) => b.textContent.includes('Run test'))); await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain('In-house scheduled day'))
     // moving it onto a day the person is already booked is a warning that asks first
-    click(cal.querySelector('.sb-detail'), '‹ A day earlier'); let wd = await dialog(); expect(wd.textContent).toContain('This makes a scheduling conflict'); expect(wd.textContent).toContain('is double-booked'); click(wd, 'Move it anyway')
+    click(cal.querySelector('.sb-detail'), sat ? 'A day later ›' : '‹ A day earlier'); let wd = await dialog(); expect(wd.textContent).toContain('This makes a scheduling conflict'); expect(wd.textContent).toContain('is double-booked'); click(wd, 'Move it anyway')
     await waitFor(async () => expect((await one("select count(*)::int as n from schedule_items where task = 'Run test' and work_date = (now() at time zone 'America/Chicago')::date")).n).toBe(1))
     await waitFor(() => expect(cal.querySelector('.sb-detail')?.textContent).toContain('Remove this and the rest of the run'))
     expect(cal.querySelector('.sb-detail').textContent).toContain('Remove this and the rest of the run'); click(cal.querySelector('.sb-detail'), 'Remove this and the rest of the run'); click(await dialog(), 'Remove them')
