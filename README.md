@@ -79,6 +79,22 @@ Work is pushed to `main` as before; nobody pushes to `production` by hand. Datab
 Supabase by hand before the push, and a new migration must leave the screens already published working, because the
 database changes a few minutes before the site does.
 
+## Watching the system
+
+Three things make sure a problem reaches a person (migration 0070):
+
+- **Screen errors.** A screen that throws while drawing is replaced by a short message with a Reload button
+  (`src/components/ScreenBoundary.jsx`); the menu stays. That error, and any error nothing else caught, is sent to the
+  database by `src/lib/report.js`. One row per distinct error per release, with link keys, tokens and email addresses
+  scrubbed out. No signal and a just-released update are not reported.
+- **The watch.** `platform_watch()` runs every ten minutes and emails the address in `platform.alert_email` about new
+  screen errors, messages that could not be sent, scheduled jobs that failed and a send queue that has stopped. Each
+  thing is reported once and at most one alert goes out every 30 minutes. With no address set it sends nothing. Set it
+  with `update public.platform set alert_email = '…'` in the Supabase SQL editor.
+- **The outside check.** `.github/workflows/uptime.yml` asks the site for its page and the database for
+  `platform_health()` every ten minutes. When either fails three times in a row the run fails and GitHub emails the
+  repository owner. This is what catches the database, the scheduler or the send queue itself being down.
+
 ## Sample data
 
 Settings, Sample data loads two builders, four crews and eight houses at every stage, and removes them again

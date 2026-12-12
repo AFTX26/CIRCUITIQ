@@ -6,8 +6,10 @@ import { SessionProvider } from './lib/session'
 import { ToastProvider } from './components/ui'
 import './styles.css'
 import { watchTables } from './lib/phoneTables'
+import { watchErrors } from './lib/report'
 
 watchTables()
+watchErrors()
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

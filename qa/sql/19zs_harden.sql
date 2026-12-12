@@ -17,8 +17,8 @@ begin
     perform t.ok((select count(*) = 0 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' and not coalesce(c.reloptions::text ~ 'security_invoker=(true|on)', false)),
       'every view in public runs as the person asking');
     perform t.ok((select count(*) = 0 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
-        and p.proname not in ('sign_get','sign_submit','portal_get','selection_get','selection_submit','sms_consent_submit','web_request_submit')),
-      'only the link pages and the website forms can be called without signing in');
+        and p.proname not in ('sign_get','sign_submit','portal_get','selection_get','selection_submit','sms_consent_submit','web_request_submit','client_error','platform_health')),
+      'only the link pages, the website forms, error reports and the health word can be called without signing in');
 
     -- the job directory: same rows and columns as before, by role
     insert into customers (company_id, name) values (co, 'Directory Homes') returning id into cust;

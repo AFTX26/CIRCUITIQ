@@ -1,0 +1,46 @@
+# Looks at the live system from outside every ten minutes: is the site answering, and do the send queue and the
+# scheduled jobs read healthy (platform_health, migration 0070)? The database's own watch emails about most problems,
+# but it can't when the database, the scheduler or the send queue is what stopped, so this check runs somewhere else.
+# A failed run makes GitHub email whoever last changed this file's schedule (GitHub: Settings, Notifications, Actions).
+# GitHub pauses scheduled workflows in a repository with no activity for 60 days; it emails before it does.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Site and system health
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      SITE: https://www.mycircuitiq.com
+      HEALTH: https://srkzqstqunersghkxltw.supabase.co/rest/v1/rpc/platform_health
+      KEY: sb_publishable_hj6sGxSEV9JwlveWPioLMw_FFGnD3lS   # the public key that already ships in the site's pages
+    steps:
+      - name: The site answers
+        run: |
+          for try in 1 2 3; do
+            if curl -fsS --max-time 20 "$SITE/" | grep -q 'id="root"'; then echo "site ok"; exit 0; fi
+            echo "no answer (try $try)"; sleep 30
+          done
+          echo "::error::www.mycircuitiq.com did not answer three times in a row"
+          exit 1
+      - name: The send queue and scheduled jobs are running
+        run: |
+          for try in 1 2 3; do
+            body=$(curl -sS --max-time 20 -X POST "$HEALTH" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}' || true)
+            echo "$body"
+            if [ "$(echo "$body" | jq -r '.ok' 2>/dev/null)" = "true" ]; then exit 0; fi
+            sleep 60
+          done
+          echo "::error::CircuitIQ health check failed: $body"
+          exit 1

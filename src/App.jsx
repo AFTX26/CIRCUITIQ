@@ -14,6 +14,7 @@ import { Renewals } from './pages/Renewals'
 import { Signatures } from './pages/Signatures'
 import { History } from './pages/History'
 import { OfflineBar } from './components/OfflineBar'
+import { ScreenBoundary } from './components/ScreenBoundary'
 import { Purchasing, PurchaseOrder } from './pages/Purchasing'
 import { Service, ServiceCall } from './pages/Service'
 import { Safety } from './pages/Safety'
@@ -64,7 +65,7 @@ const ById = ({ C }) => { const { id } = useParams(); return <C key={id} /> }
 
 export default function App() {
   return (
-    <Suspense fallback={<Wait />}>
+    <ScreenBoundary><Suspense fallback={<Wait />}>
       <Routes>
         <Route path="/sign/:token" element={<Sign />} />
         <Route path="/portal/:token" element={<Portal />} />
@@ -72,7 +73,7 @@ export default function App() {
         <Route path="/reset" element={<ResetPassword />} />
         <Route path="*" element={<Gate />} />
       </Routes>
-    </Suspense>
+    </Suspense></ScreenBoundary>
   )
 }
 
@@ -99,7 +100,7 @@ function Only({ roles, children }) {
 function OfficeApp() {
   return (
     <OfficeShell>
-      <Suspense fallback={<Wait />}>
+      <ScreenBoundary><Suspense fallback={<Wait />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/leads" element={<Only roles={['owner', 'estimator', 'pm']}><Leads /></Only>} />
@@ -139,7 +140,7 @@ function OfficeApp() {
           <Route path="/settings" element={<Only roles={['owner']}><Settings /></Only>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Suspense>
+      </Suspense></ScreenBoundary>
     </OfficeShell>
   )
 }
@@ -148,7 +149,7 @@ function CrewApp() {
   const tabs = [['/crew', 'Today', Icon.hardhat], ['/crew/pay', 'Earnings', Icon.fees], ['/crew/compliance', 'Documents', Icon.file]]
   return (
     <PortalShell tabs={tabs}>
-      <Suspense fallback={<Wait />}>
+      <ScreenBoundary><Suspense fallback={<Wait />}>
         <Routes>
           <Route path="/crew" element={<CrewHome />} />
           <Route path="/crew/work-orders/:id" element={<ById C={CrewWorkOrder} />} />
@@ -158,7 +159,7 @@ function CrewApp() {
           <Route path="/crew/takeoff/:id" element={<ById C={Takeoff} />} />
           <Route path="*" element={<Navigate to="/crew" replace />} />
         </Routes>
-      </Suspense>
+      </Suspense></ScreenBoundary>
     </PortalShell>
   )
 }
@@ -168,7 +169,7 @@ function FieldApp() {
   return (
     <PortalShell tabs={tabs}>
       <OfflineBar />
-      <Suspense fallback={<Wait />}>
+      <ScreenBoundary><Suspense fallback={<Wait />}>
         <Routes>
           <Route path="/field" element={<FieldHome />} />
           <Route path="/field/time" element={<FieldTime />} />
@@ -178,7 +179,7 @@ function FieldApp() {
           <Route path="/field/takeoff/:id" element={<ById C={Takeoff} />} />
           <Route path="*" element={<Navigate to="/field" replace />} />
         </Routes>
-      </Suspense>
+      </Suspense></ScreenBoundary>
     </PortalShell>
   )
 }
